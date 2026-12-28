@@ -1,5 +1,5 @@
 import { Project, ProjectTask } from '../types';
-import { addDays, formatJalaliMonthDay } from '../utils/date';
+import { addDays, formatJalaliMonthDay, formatJalaliSlash } from '../utils/date';
 import { isMainAnalysisTask, isMainShootTask } from '../utils/scheduler';
 
 /**
@@ -19,7 +19,33 @@ export const FIXED_IRAN_HOLIDAYS: Record<string, string> = {
   '12/29': 'روز ملی شدن صنعت نفت',
 };
 
+/**
+ * تعطیلات رسمی قمری متغیر (سال ۱۴۰۵) — آفلاین
+ * کلید به فرمت YYYY/MM/DD شمسی
+ */
+export const YEAR_SPECIFIC_HOLIDAYS: Record<string, string> = {
+  '1405/01/01': 'عید سعید فطر',
+  '1405/01/02': 'تعطیلات عید سعید فطر',
+  '1405/01/25': 'شهادت امام جعفر صادق (ع)',
+  '1405/03/06': 'عید سعید قربان',
+  '1405/03/14': 'عید سعید غدیر خم',
+  '1405/04/03': 'تاسوعای حسینی',
+  '1405/04/04': 'عاشورای حسینی',
+  '1405/05/12': 'اربعین حسینی',
+  '1405/05/20': 'رحلت حضرت رسول اکرم (ص) و شهادت امام حسن مجتبی (ع)',
+  '1405/05/22': 'شهادت امام رضا (ع)',
+  '1405/05/30': 'شهادت امام حسن عسکری (ع)',
+  '1405/06/08': 'ولادت حضرت رسول اکرم (ص) و امام جعفر صادق (ع)',
+  '1405/08/22': 'شهادت حضرت فاطمه زهرا (س)',
+  '1405/10/16': 'ولادت حضرت علی (ع) و روز پدر',
+  '1405/10/29': 'مبعث حضرت رسول اکرم (ص)',
+  '1405/11/16': 'ولادت حضرت مهدی (عج) - نیمه شعبان',
+  '1405/12/21': 'شهادت حضرت علی (ع)',
+};
+
 export function getHolidayName(isoDate: string): string | null {
+  const full = formatJalaliSlash(isoDate);
+  if (YEAR_SPECIFIC_HOLIDAYS[full]) return YEAR_SPECIFIC_HOLIDAYS[full];
   const mmdd = formatJalaliMonthDay(isoDate);
   return FIXED_IRAN_HOLIDAYS[mmdd] || null;
 }
