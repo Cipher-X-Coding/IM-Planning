@@ -64,17 +64,16 @@ export function resolveScheduleConflicts(
 
     let chosenOffset = t.dayOffset;
     if (!canPlace(currentIso)) {
-      const prevOffset = Math.max(0, t.dayOffset - 1);
-      const prevIso = addDays(project.startDate, prevOffset);
-      const nextOffset = t.dayOffset + 1;
-      const nextIso = addDays(project.startDate, nextOffset);
-
-      if (canPlace(prevIso)) {
-        chosenOffset = prevOffset;
-        adjustedCount++;
-      } else if (canPlace(nextIso)) {
-        chosenOffset = nextOffset;
-        adjustedCount++;
+      const candidateDeltas = [-1, 1, -2, 2, -3, 3];
+      for (const delta of candidateDeltas) {
+        const candidateOffset = t.dayOffset + delta;
+        if (candidateOffset < 0) continue;
+        const candidateIso = addDays(project.startDate, candidateOffset);
+        if (canPlace(candidateIso)) {
+          chosenOffset = candidateOffset;
+          adjustedCount++;
+          break;
+        }
       }
     }
 
