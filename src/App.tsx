@@ -20,10 +20,12 @@ import { PackageTemplate, Project, TaskCategory } from './types';
 import { createProjectFromPackage } from './data/defaultPackages';
 import {
   loadBotToken,
+  loadCalendarCaption,
   loadDefaultAssignees,
   loadPackages,
   loadProjects,
   saveBotToken,
+  saveCalendarCaption,
   saveDefaultAssignees,
   savePackages,
   saveProjects,
@@ -80,6 +82,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [botTokenInput, setBotTokenInput] = useState(() => loadBotToken());
+  const [calendarCaptionInput, setCalendarCaptionInput] = useState(() => loadCalendarCaption());
   const [defaultAssigneesInput, setDefaultAssigneesInput] = useState<Record<string, string>>(
     () => loadDefaultAssignees()
   );
@@ -122,6 +125,7 @@ export function App() {
 
   const openSettings = () => {
     setBotTokenInput(loadBotToken());
+    setCalendarCaptionInput(loadCalendarCaption());
     setDefaultAssigneesInput(loadDefaultAssignees());
     setSettingsOpen(true);
   };
@@ -677,6 +681,22 @@ export function App() {
                 />
               </div>
 
+              <div className="pt-4 border-t border-white/10">
+                <label className="block text-xs font-extrabold text-white mb-1.5">
+                  قالب کپشن تقویم محتوایی (تلگرام)
+                </label>
+                <textarea
+                  rows={3}
+                  value={calendarCaptionInput}
+                  onChange={(e) => setCalendarCaptionInput(e.target.value)}
+                  placeholder="تقویم محتوایی {name} (ماه {month})..."
+                  className="w-full px-3 py-2 text-sm border rounded-xl resize-y"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  متغیرهای مجاز: <span dir="ltr">{'{name}'}</span> (نام پروژه)، <span dir="ltr">{'{month}'}</span> (ماه)، <span dir="ltr">{'{package}'}</span> (پکیج)، <span dir="ltr">{'{mention}'}</span> (منشن)
+                </p>
+              </div>
+
               <div className="flex items-center justify-end gap-2">
                 <button
                   onClick={() => setSettingsOpen(false)}
@@ -687,6 +707,7 @@ export function App() {
                 <button
                   onClick={() => {
                     saveBotToken(botTokenInput.trim());
+                    saveCalendarCaption(calendarCaptionInput);
                     saveDefaultAssignees(defaultAssigneesInput);
                     setProjects((prev) =>
                       prev.map((p) => ({

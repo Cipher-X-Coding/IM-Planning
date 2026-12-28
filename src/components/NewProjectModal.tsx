@@ -4,6 +4,7 @@ import { PackageTemplate } from '../types';
 import { PROJECT_COLORS } from '../data/categories';
 import {
   JALALI_MONTHS,
+  addDays,
   gregorianToJalali,
   jalaliToGregorianIso,
   toFaNum,
@@ -40,6 +41,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   const [jDay, setJDay] = useState(defaultJd);
   const [monthNumber, setMonthNumber] = useState(1);
   const [reelsPerSlide, setReelsPerSlide] = useState(3);
+  const [addFourDays, setAddFourDays] = useState(false);
   const [color, setColor] = useState(PROJECT_COLORS[0]);
 
   const maxDayInMonth = jMonth <= 6 ? 31 : jMonth <= 11 ? 30 : 29;
@@ -55,11 +57,12 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !packageId) return;
+    const baseStart = jalaliToGregorianIso(jYear, jMonth, safeJDay);
     onCreate({
       name: name.trim(),
       client: client.trim() || name.trim(),
       packageId,
-      startDate: jalaliToGregorianIso(jYear, jMonth, safeJDay),
+      startDate: addFourDays ? addDays(baseStart, 4) : baseStart,
       monthNumber: Math.max(1, Number(monthNumber) || 1),
       reelsPerSlide: Math.max(1, Number(reelsPerSlide) || 3),
       color,
@@ -230,6 +233,21 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
               ))}
             </div>
           </div>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-800/80 border border-slate-700 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={addFourDays}
+              onChange={(e) => setAddFourDays(e.target.checked)}
+              className="mt-0.5 w-4 h-4 rounded accent-blue-500 cursor-pointer"
+            />
+            <span className="text-xs font-semibold text-slate-200 leading-relaxed">
+              افزودن ۴ روز به شروع پروژه
+              <span className="block text-[11px] font-normal text-slate-400">
+                تاریخ شروع پروژه ۴ روز جلوتر می‌رود تا سناریونویسی از روز پنجم آغاز شود.
+              </span>
+            </span>
+          </label>
 
           <div className="flex items-center justify-end gap-2 pt-3">
             <button
