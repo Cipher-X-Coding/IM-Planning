@@ -310,7 +310,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col text-slate-100">
+    <div className="min-h-screen flex flex-col bg-slate-900 text-slate-100">
       {screen === 'home' ? (
         <div className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-12 bg-slate-900">
           <div className="w-full max-w-md bg-slate-800 border border-slate-700 rounded-2xl p-8 shadow-xl space-y-7">
@@ -418,7 +418,7 @@ export function App() {
             onImportJson={handleImportJson}
           />
 
-          <main className="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6 animate-slide-up">
+          <main className="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6 bg-slate-900">
             {/* Projects Grid */}
             <section className="bg-slate-900/55 backdrop-blur-2xl border border-white/10 rounded-3xl p-5">
               <div className="flex items-center justify-between mb-4">
