@@ -33,6 +33,7 @@ import {
 import { CATEGORY_LIST } from './data/categories';
 import { addDays, formatJalaliSlash, toFaNum } from './utils/date';
 import { resolveScheduleConflicts } from './utils/scheduler';
+import { findProjectHolidayConflicts, getHolidayName } from './data/iranHolidays';
 import { Header } from './components/Header';
 import { ExcelExportView } from './components/ExcelExportView';
 import { NewProjectModal } from './components/NewProjectModal';
@@ -156,9 +157,20 @@ export function App() {
       ...t,
       assignee: resolveAssignee(t.title, t.category, defaults) || t.assignee,
     }));
+    const holidayConflicts = findProjectHolidayConflicts(proj);
+    let avoidHolidays = false;
+    if (holidayConflicts.length > 0) {
+      const list = holidayConflicts
+        .map((c) => `• ${c.task.title} (${c.jalaliMonthDay} - ${c.holidayName})`)
+        .join('\n');
+      avoidHolidays = window.confirm(
+        `موارد زیر با تعطیلات رسمی تداخل دارند:\n${list}\n\nآیا می‌خواهید برای جلوگیری از تداخل با تعطیلات جابه‌جا شوند؟\n(OK = جابه‌جایی خودکار | Cancel = حفظ تاریخ فعلی)`
+      );
+    }
     const { project: scheduledProj, adjustedCount } = resolveScheduleConflicts(
       proj,
-      projects
+      projects,
+      avoidHolidays ? (iso) => Boolean(getHolidayName(iso)) : undefined
     );
     setProjects((prev) => [...prev, scheduledProj]);
     setNewProjectOpen(false);
@@ -214,9 +226,20 @@ export function App() {
       ...t,
       assignee: resolveAssignee(t.title, t.category, defaults) || t.assignee,
     }));
+    const nextHolidayConflicts = findProjectHolidayConflicts(nextProj);
+    let avoidNextHolidays = false;
+    if (nextHolidayConflicts.length > 0) {
+      const list = nextHolidayConflicts
+        .map((c) => `• ${c.task.title} (${c.jalaliMonthDay} - ${c.holidayName})`)
+        .join('\n');
+      avoidNextHolidays = window.confirm(
+        `موارد زیر در ماه جدید با تعطیلات رسمی تداخل دارند:\n${list}\n\nآیا می‌خواهید جابه‌جا شوند؟`
+      );
+    }
     const { project: scheduledNext, adjustedCount } = resolveScheduleConflicts(
       nextProj,
-      projects
+      projects,
+      avoidNextHolidays ? (iso) => Boolean(getHolidayName(iso)) : undefined
     );
     setProjects((prev) => [...prev, scheduledNext]);
     showToast(
