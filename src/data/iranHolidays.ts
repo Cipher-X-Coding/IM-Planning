@@ -20,10 +20,30 @@ export const FIXED_IRAN_HOLIDAYS: Record<string, string> = {
 };
 
 /**
- * تعطیلات رسمی قمری متغیر (سال ۱۴۰۵) — آفلاین
+ * تعطیلات رسمی قمری متغیر (۱۴۰۴ و ۱۴۰۵) — آفلاین
  * کلید به فرمت YYYY/MM/DD شمسی
  */
 export const YEAR_SPECIFIC_HOLIDAYS: Record<string, string> = {
+  // ۱۴۰۴
+  '1404/01/11': 'عید سعید فطر',
+  '1404/01/12': 'تعطیلات عید سعید فطر',
+  '1404/02/04': 'شهادت امام جعفر صادق (ع)',
+  '1404/03/16': 'عید سعید قربان',
+  '1404/03/24': 'عید سعید غدیر خم',
+  '1404/04/14': 'تاسوعای حسینی',
+  '1404/04/15': 'عاشورای حسینی',
+  '1404/05/23': 'اربعین حسینی',
+  '1404/05/31': 'رحلت حضرت رسول اکرم (ص) و شهادت امام حسن مجتبی (ع)',
+  '1404/06/02': 'شهادت امام رضا (ع)',
+  '1404/06/10': 'شهادت امام حسن عسکری (ع)',
+  '1404/06/19': 'ولادت حضرت رسول اکرم (ص) و امام جعفر صادق (ع)',
+  '1404/09/03': 'شهادت حضرت فاطمه زهرا (س)',
+  '1404/10/13': 'ولادت حضرت علی (ع) و روز پدر',
+  '1404/10/27': 'مبعث حضرت رسول اکرم (ص)',
+  '1404/11/15': 'ولادت حضرت مهدی (عج) - نیمه شعبان',
+  '1404/12/20': 'شهادت حضرت علی (ع)',
+
+  // ۱۴۰۵
   '1405/01/01': 'عید سعید فطر',
   '1405/01/02': 'تعطیلات عید سعید فطر',
   '1405/01/25': 'شهادت امام جعفر صادق (ع)',
@@ -43,11 +63,26 @@ export const YEAR_SPECIFIC_HOLIDAYS: Record<string, string> = {
   '1405/12/21': 'شهادت حضرت علی (ع)',
 };
 
+/**
+ * تعطیلات و مناسبت‌های مهم میلادی (کلید MM-DD میلادی)
+ */
+export const FIXED_GREGORIAN_HOLIDAYS: Record<string, string> = {
+  '01-01': 'سال نو میلادی (New Year)',
+  '02-14': 'روز ولنتاین',
+  '03-08': 'روز جهانی زن',
+  '05-01': 'روز جهانی کارگر',
+  '12-25': 'کریسمس (Christmas)',
+  '12-31': 'شب سال نو میلادی',
+};
+
 export function getHolidayName(isoDate: string): string | null {
-  const full = formatJalaliSlash(isoDate);
-  if (YEAR_SPECIFIC_HOLIDAYS[full]) return YEAR_SPECIFIC_HOLIDAYS[full];
-  const mmdd = formatJalaliMonthDay(isoDate);
-  return FIXED_IRAN_HOLIDAYS[mmdd] || null;
+  const fullJalali = formatJalaliSlash(isoDate);
+  if (YEAR_SPECIFIC_HOLIDAYS[fullJalali]) return YEAR_SPECIFIC_HOLIDAYS[fullJalali];
+  const mmddJalali = formatJalaliMonthDay(isoDate);
+  if (FIXED_IRAN_HOLIDAYS[mmddJalali]) return FIXED_IRAN_HOLIDAYS[mmddJalali];
+  const mmddGregorian = isoDate.slice(5, 10);
+  if (FIXED_GREGORIAN_HOLIDAYS[mmddGregorian]) return FIXED_GREGORIAN_HOLIDAYS[mmddGregorian];
+  return null;
 }
 
 export interface HolidayConflict {
