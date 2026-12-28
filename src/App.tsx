@@ -33,7 +33,7 @@ import {
 import { CATEGORY_LIST } from './data/categories';
 import { addDays, formatJalaliSlash, toFaNum } from './utils/date';
 import { resolveScheduleConflicts } from './utils/scheduler';
-import { findProjectHolidayConflicts, getHolidayName } from './data/iranHolidays';
+import { findProjectHolidayConflicts, getHolidayName, HolidayConflict } from './data/iranHolidays';
 import { Header } from './components/Header';
 import { ExcelExportView } from './components/ExcelExportView';
 import { NewProjectModal } from './components/NewProjectModal';
@@ -85,6 +85,12 @@ export function App() {
 
   const [botTokenInput, setBotTokenInput] = useState(() => loadBotToken());
   const [calendarCaptionInput, setCalendarCaptionInput] = useState(() => loadCalendarCaption());
+  const [pendingHolidayCheck, setPendingHolidayCheck] = useState<{
+    project: Project;
+    conflicts: HolidayConflict[];
+    isNextMonth: boolean;
+    toastLabel: string;
+  } | null>(null);
   const [defaultAssigneesInput, setDefaultAssigneesInput] = useState<Record<string, string>>(
     () => loadDefaultAssignees()
   );
@@ -158,19 +164,19 @@ export function App() {
       assignee: resolveAssignee(t.title, t.category, defaults) || t.assignee,
     }));
     const holidayConflicts = findProjectHolidayConflicts(proj);
-    let avoidHolidays = false;
     if (holidayConflicts.length > 0) {
-      const list = holidayConflicts
-        .map((c) => `• ${c.task.title} (${c.jalaliMonthDay} - ${c.holidayName})`)
-        .join('\n');
-      avoidHolidays = window.confirm(
-        `موارد زیر با تعطیلات رسمی تداخل دارند:\n${list}\n\nآیا می‌خواهید برای جلوگیری از تداخل با تعطیلات جابه‌جا شوند؟\n(OK = جابه‌جایی خودکار | Cancel = حفظ تاریخ فعلی)`
-      );
+      setNewProjectOpen(false);
+      setPendingHolidayCheck({
+        project: proj,
+        conflicts: holidayConflicts,
+        isNextMonth: false,
+        toastLabel: `پروژه «${proj.name}» ساخته شد.`,
+      });
+      return;
     }
     const { project: scheduledProj, adjustedCount } = resolveScheduleConflicts(
       proj,
-      projects,
-      avoidHolidays ? (iso) => Boolean(getHolidayName(iso)) : undefined
+      projects
     );
     setProjects((prev) => [...prev, scheduledProj]);
     setNewProjectOpen(false);
@@ -227,19 +233,18 @@ export function App() {
       assignee: resolveAssignee(t.title, t.category, defaults) || t.assignee,
     }));
     const nextHolidayConflicts = findProjectHolidayConflicts(nextProj);
-    let avoidNextHolidays = false;
     if (nextHolidayConflicts.length > 0) {
-      const list = nextHolidayConflicts
-        .map((c) => `• ${c.task.title} (${c.jalaliMonthDay} - ${c.holidayName})`)
-        .join('\n');
-      avoidNextHolidays = window.confirm(
-        `موارد زیر در ماه جدید با تعطیلات رسمی تداخل دارند:\n${list}\n\nآیا می‌خواهید جابه‌جا شوند؟`
-      );
+      setPendingHolidayCheck({
+        project: nextProj,
+        conflicts: nextHolidayConflicts,
+        isNextMonth: true,
+        toastLabel: `ماه ${toFaNum(nextMonthNum)} پروژه «${project.name}» ساخته شد.`,
+      });
+      return;
     }
     const { project: scheduledNext, adjustedCount } = resolveScheduleConflicts(
       nextProj,
-      projects,
-      avoidNextHolidays ? (iso) => Boolean(getHolidayName(iso)) : undefined
+      projects
     );
     setProjects((prev) => [...prev, scheduledNext]);
     showToast(
@@ -891,6 +896,96 @@ export function App() {
           project={calendarProject}
           onClose={() => setCalendarProject(null)}
         />
+      )}
+
+      {pendingHolidayCheck && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+          onClick={() => setPendingHolidayCheck(null)}
+        >
+          <div
+            className="w-full max-w-md bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-700 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
+                <h3 className="text-sm font-extrabold text-white">تداخل با تعطیلات رسمی</h3>
+              </div>
+              <button
+                onClick={() => setPendingHolidayCheck(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-slate-300 leading-relaxed">
+                جلسات زیر با تعطیلات رسمی تقویم تداخل دارند. آیا می‌خواهید برای جلوگیری از تداخل به‌صورت خودکار جابه‌جا شوند؟
+              </p>
+
+              <div className="space-y-2 max-h-52 overflow-auto">
+                {pendingHolidayCheck.conflicts.map((c, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-900 border border-amber-500/30"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">{c.task.title}</div>
+                      <div className="text-[11px] text-amber-300 mt-0.5 truncate">
+                        {c.holidayName}
+                      </div>
+                    </div>
+                    <span className="text-xs font-semibold text-slate-300 shrink-0 tabular-nums" dir="ltr">
+                      {c.jalaliMonthDay}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  onClick={() => {
+                    const pending = pendingHolidayCheck;
+                    const { project: scheduledProj } = resolveScheduleConflicts(
+                      pending.project,
+                      projects
+                    );
+                    setProjects((prev) => [...prev, scheduledProj]);
+                    if (!pending.isNextMonth) setScreen('workspace');
+                    showToast(pending.toastLabel);
+                    setPendingHolidayCheck(null);
+                  }}
+                  className="px-4 py-2 text-xs font-semibold text-slate-200 bg-slate-700 hover:bg-slate-600 rounded-xl transition-colors"
+                >
+                  ادامه بدون تغییر
+                </button>
+                <button
+                  onClick={() => {
+                    const pending = pendingHolidayCheck;
+                    const { project: scheduledProj, adjustedCount } = resolveScheduleConflicts(
+                      pending.project,
+                      projects,
+                      (iso) => Boolean(getHolidayName(iso))
+                    );
+                    setProjects((prev) => [...prev, scheduledProj]);
+                    if (!pending.isNextMonth) setScreen('workspace');
+                    showToast(
+                      adjustedCount > 0
+                        ? `${pending.toastLabel} (${toFaNum(adjustedCount)} جلسه جابه‌جا شد)`
+                        : pending.toastLabel
+                    );
+                    setPendingHolidayCheck(null);
+                  }}
+                  className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl transition-colors shadow-sm"
+                >
+                  جابه‌جایی خودکار
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       <ToastContainer
