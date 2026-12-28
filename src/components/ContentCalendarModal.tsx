@@ -27,6 +27,7 @@ export const ContentCalendarModal: React.FC<ContentCalendarModalProps> = ({
   const [shootHour, setShootHour] = useState('10');
   const [downloading, setDownloading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const shootDates = project.tasks
     .filter(
@@ -97,7 +98,7 @@ export const ContentCalendarModal: React.FC<ContentCalendarModalProps> = ({
       link.href = dataUrl;
       link.click();
     } catch {
-      alert('خطا در تولید تصویر. لطفاً دوباره تلاش کنید.');
+      setNotice({ type: 'error', text: 'خطا در تولید تصویر. لطفاً دوباره تلاش کنید.' });
     } finally {
       setDownloading(false);
     }
@@ -107,11 +108,17 @@ export const ContentCalendarModal: React.FC<ContentCalendarModalProps> = ({
     const token = loadBotToken().trim();
     const chatId = (project.telegramGroupId || '').trim();
     if (!token) {
-      alert('ابتدا توکن ربات تلگرام را از دکمه «ربات تلگرام» در بالای صفحه تنظیم کنید.');
+      setNotice({
+        type: 'error',
+        text: 'ابتدا توکن ربات تلگرام را از بخش تنظیمات سیستم وارد کنید.',
+      });
       return;
     }
     if (!chatId) {
-      alert('ابتدا آیدی گروه تلگرام را در تنظیمات این پروژه وارد کنید.');
+      setNotice({
+        type: 'error',
+        text: 'ابتدا آیدی گروه تلگرام را در تنظیمات این پروژه وارد کنید.',
+      });
       return;
     }
     if (!posterRef.current) return;
@@ -153,9 +160,12 @@ export const ContentCalendarModal: React.FC<ContentCalendarModalProps> = ({
       if (!json.ok) {
         throw new Error(json.description || 'خطای تلگرام');
       }
-      alert('تقویم محتوایی با موفقیت در گروه تلگرام ارسال شد!');
+      setNotice({ type: 'success', text: 'تقویم محتوایی با موفقیت در گروه تلگرام ارسال شد!' });
     } catch (err) {
-      alert(`ارسال به تلگرام ناموفق بود: ${err instanceof Error ? err.message : 'خطای نامشخص'}`);
+      setNotice({
+        type: 'error',
+        text: `ارسال به تلگرام ناموفق بود: ${err instanceof Error ? err.message : 'خطای نامشخص'}`,
+      });
     } finally {
       setSending(false);
     }
@@ -221,6 +231,25 @@ export const ContentCalendarModal: React.FC<ContentCalendarModalProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Inline Notice Banner (replaces browser alert) */}
+        {notice && (
+          <div
+            className={`mx-5 mt-3 px-4 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 animate-fade-in ${
+              notice.type === 'success'
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+            }`}
+          >
+            <span>{notice.text}</span>
+            <button
+              onClick={() => setNotice(null)}
+              className="p-0.5 rounded hover:bg-white/10 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Scrollable Poster Preview */}
         <div className="flex-1 overflow-auto p-4 sm:p-6 bg-slate-950/80 flex justify-center items-start">

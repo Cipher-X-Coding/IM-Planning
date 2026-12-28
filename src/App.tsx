@@ -85,6 +85,7 @@ export function App() {
 
   const [botTokenInput, setBotTokenInput] = useState(() => loadBotToken());
   const [calendarCaptionInput, setCalendarCaptionInput] = useState(() => loadCalendarCaption());
+  const [deleteConfirmProject, setDeleteConfirmProject] = useState<Project | null>(null);
   const [pendingHolidayCheck, setPendingHolidayCheck] = useState<{
     project: Project;
     conflicts: HolidayConflict[];
@@ -526,8 +527,7 @@ export function App() {
                                 <button
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    if (confirm(`آیا ماه ${p.monthNumber || 1} پروژه «${p.name}» حذف شود؟`))
-                                      handleDeleteProject(p.id);
+                                    setDeleteConfirmProject(p);
                                   }}
                                   title="حذف این ماه"
                                   className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
@@ -981,6 +981,55 @@ export function App() {
                   className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl transition-colors shadow-sm"
                 >
                   جابه‌جایی خودکار
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteConfirmProject && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in"
+          onClick={() => setDeleteConfirmProject(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-700 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+                <h3 className="text-sm font-extrabold text-white">تأیید حذف</h3>
+              </div>
+              <button
+                onClick={() => setDeleteConfirmProject(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-slate-300 leading-relaxed">
+                آیا از حذف <strong className="text-white">ماه {toFaNum(deleteConfirmProject.monthNumber || 1)}</strong> پروژه{' '}
+                <strong className="text-white">«{deleteConfirmProject.name}»</strong> مطمئن هستید؟ این عملیات قابل بازگشت نیست.
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  onClick={() => setDeleteConfirmProject(null)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-200 bg-slate-700 hover:bg-slate-600 rounded-xl"
+                >
+                  انصراف
+                </button>
+                <button
+                  onClick={() => {
+                    handleDeleteProject(deleteConfirmProject.id);
+                    showToast(`ماه ${toFaNum(deleteConfirmProject.monthNumber || 1)} پروژه «${deleteConfirmProject.name}» حذف شد.`);
+                    setDeleteConfirmProject(null);
+                  }}
+                  className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 rounded-xl shadow-sm"
+                >
+                  بله، حذف شود
                 </button>
               </div>
             </div>
