@@ -32,6 +32,7 @@ import {
 } from './utils/storage';
 import { CATEGORY_LIST } from './data/categories';
 import { addDays, formatJalaliSlash, toFaNum } from './utils/date';
+import { resolveScheduleConflicts } from './utils/scheduler';
 import { Header } from './components/Header';
 import { ExcelExportView } from './components/ExcelExportView';
 import { NewProjectModal } from './components/NewProjectModal';
@@ -155,10 +156,18 @@ export function App() {
       ...t,
       assignee: resolveAssignee(t.title, t.category, defaults) || t.assignee,
     }));
-    setProjects((prev) => [...prev, proj]);
+    const { project: scheduledProj, adjustedCount } = resolveScheduleConflicts(
+      proj,
+      projects
+    );
+    setProjects((prev) => [...prev, scheduledProj]);
     setNewProjectOpen(false);
     setScreen('workspace');
-    showToast(`پروژه «${proj.name}» ساخته شد.`);
+    showToast(
+      adjustedCount > 0
+        ? `پروژه «${proj.name}» ساخته شد (${toFaNum(adjustedCount)} جلسه برای جلوگیری از تداخل/جمعه جابه‌جا شد).`
+        : `پروژه «${proj.name}» ساخته شد.`
+    );
   };
 
   const handleDeleteProject = (projectId: string) => {
@@ -205,8 +214,16 @@ export function App() {
       ...t,
       assignee: resolveAssignee(t.title, t.category, defaults) || t.assignee,
     }));
-    setProjects((prev) => [...prev, nextProj]);
-    showToast(`ماه ${toFaNum(nextMonthNum)} پروژه «${project.name}» ساخته شد.`);
+    const { project: scheduledNext, adjustedCount } = resolveScheduleConflicts(
+      nextProj,
+      projects
+    );
+    setProjects((prev) => [...prev, scheduledNext]);
+    showToast(
+      adjustedCount > 0
+        ? `ماه ${toFaNum(nextMonthNum)} پروژه «${project.name}» ساخته شد (${toFaNum(adjustedCount)} جلسه جابه‌جا شد).`
+        : `ماه ${toFaNum(nextMonthNum)} پروژه «${project.name}» ساخته شد.`
+    );
   };
 
   const handleShiftTask = (
