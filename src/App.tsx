@@ -1,0 +1,832 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Calendar,
+  CalendarPlus,
+  Clapperboard,
+  Download,
+  FileText,
+  FolderKanban,
+  Image as ImageIcon,
+  LineChart,
+  Play,
+  Plus,
+  Search,
+  Settings,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { PackageTemplate, Project, TaskCategory } from './types';
+import { createProjectFromPackage } from './data/defaultPackages';
+import {
+  loadBotToken,
+  loadDefaultAssignees,
+  loadPackages,
+  loadProjects,
+  saveBotToken,
+  saveDefaultAssignees,
+  savePackages,
+  saveProjects,
+} from './utils/storage';
+import { CATEGORY_LIST } from './data/categories';
+import { addDays, formatJalaliSlash, toFaNum } from './utils/date';
+import { Header } from './components/Header';
+import { ExcelExportView } from './components/ExcelExportView';
+import { NewProjectModal } from './components/NewProjectModal';
+import { ContentCalendarModal } from './components/ContentCalendarModal';
+import { ToastContainer, ToastItem } from './components/Toast';
+import { CommandPalette } from './components/CommandPalette';
+
+const ASSIGNEE_TASK_TYPES: { key: string; label: string; cat: TaskCategory }[] = [
+  { key: 'ارسال تقویم محتوایی', label: 'ارسال تقویم محتوایی', cat: 'calendar' },
+  { key: 'سناریونویسی', label: 'سناریونویسی (روز اول / دوم)', cat: 'script' },
+  { key: 'طراحی و ارسال فایل سناریو', label: 'طراحی و ارسال فایل سناریو', cat: 'script' },
+  { key: 'هماهنگی لوکیشن و تجهیزات', label: 'هماهنگی لوکیشن و تجهیزات', cat: 'shoot' },
+  { key: 'یادآوری جلسه ضبط', label: 'یادآوری جلسه ضبط', cat: 'shoot' },
+  { key: 'جلسه ضبط', label: 'جلسه ضبط', cat: 'shoot' },
+  { key: 'فیدبک جلسه ضبط', label: 'فیدبک جلسه ضبط', cat: 'shoot' },
+  { key: 'ارسال رافکات', label: 'ارسال رافکات برای ادیتور', cat: 'edit' },
+  { key: 'ادیت محتوای', label: 'ادیت محتوا (ریل / اسلایدی)', cat: 'edit' },
+  { key: 'ارسال ادیت', label: 'ارسال ادیت', cat: 'edit' },
+  { key: 'طراحی کاور', label: 'طراحی کاور', cat: 'cover' },
+  { key: 'انتشار محتوای', label: 'انتشار محتوا', cat: 'publish' },
+  { key: 'تریال محتوای', label: 'تریال محتوا', cat: 'trial' },
+  { key: 'گزارش دوره‌ای', label: 'گزارش دوره‌ای', cat: 'report' },
+  { key: 'یادآوری جلسه تحلیل', label: 'یادآوری جلسه تحلیل', cat: 'report' },
+  { key: 'جلسه تحلیل و بررسی', label: 'جلسه تحلیل و بررسی', cat: 'report' },
+];
+
+function resolveAssignee(
+  title: string,
+  category: TaskCategory,
+  defaults: Record<string, string>
+): string {
+  const matched = Object.keys(defaults).find(
+    (k) => (defaults[k] || '').trim() && title.includes(k)
+  );
+  if (matched) return defaults[matched].trim();
+  return (defaults[category] || '').trim();
+}
+
+export function App() {
+  const [screen, setScreen] = useState<'home' | 'workspace'>('home');
+  const [packages, setPackages] = useState<PackageTemplate[]>(() => loadPackages());
+  const [projects, setProjects] = useState<Project[]>(() => loadProjects());
+
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [summaryProject, setSummaryProject] = useState<Project | null>(null);
+  const [calendarProject, setCalendarProject] = useState<Project | null>(null);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const [botTokenInput, setBotTokenInput] = useState(() => loadBotToken());
+  const [defaultAssigneesInput, setDefaultAssigneesInput] = useState<Record<string, string>>(
+    () => loadDefaultAssignees()
+  );
+
+  const [telegramProject, setTelegramProject] = useState<Project | null>(null);
+  const [tgGroup, setTgGroup] = useState('');
+  const [tgTopic, setTgTopic] = useState('');
+  const [tgMention, setTgMention] = useState('');
+
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
+    setToasts((prev) => [...prev, { id: Date.now() + Math.random(), message, type }]);
+  };
+
+  useEffect(() => {
+    document.documentElement.classList.add('dark');
+  }, []);
+
+  useEffect(() => {
+    saveProjects(projects);
+  }, [projects]);
+
+  useEffect(() => {
+    savePackages(packages);
+  }, [packages]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setCmdOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const openSettings = () => {
+    setBotTokenInput(loadBotToken());
+    setDefaultAssigneesInput(loadDefaultAssignees());
+    setSettingsOpen(true);
+  };
+
+  const handleCreateProject = (data: {
+    name: string;
+    client: string;
+    packageId: string;
+    startDate: string;
+    monthNumber: number;
+    reelsPerSlide: number;
+    color: string;
+  }) => {
+    const pkg = packages.find((p) => p.id === data.packageId) || packages[0];
+    if (!pkg) return;
+    const proj = createProjectFromPackage(
+      pkg,
+      data.name,
+      data.client,
+      data.startDate,
+      data.color,
+      data.monthNumber,
+      data.reelsPerSlide
+    );
+    const defaults = loadDefaultAssignees();
+    proj.tasks = proj.tasks.map((t) => ({
+      ...t,
+      assignee: resolveAssignee(t.title, t.category, defaults) || t.assignee,
+    }));
+    setProjects((prev) => [...prev, proj]);
+    setNewProjectOpen(false);
+    setScreen('workspace');
+    showToast(`پروژه «${proj.name}» ساخته شد.`);
+  };
+
+  const handleDeleteProject = (projectId: string) => {
+    setProjects((prev) => prev.filter((p) => p.id !== projectId));
+    showToast('پروژه حذف شد.', 'info');
+  };
+
+  const handleCreateNextMonth = (project: Project) => {
+    const nextMonthNum = (project.monthNumber || 1) + 1;
+    const exists = projects.some(
+      (p) => p.name.trim() === project.name.trim() && (p.monthNumber || 1) === nextMonthNum
+    );
+    if (exists) {
+      showToast(`ماه ${toFaNum(nextMonthNum)} پروژه «${project.name}» قبلاً ساخته شده.`, 'info');
+      return;
+    }
+    const pkg = packages.find((p) => p.id === project.packageId) || packages[0];
+    if (!pkg) return;
+
+    const pubOffsets = project.tasks
+      .filter((t) => t.category === 'publish')
+      .map((t) => t.dayOffset)
+      .sort((a, b) => a - b);
+
+    let nextStartDate = addDays(project.startDate, 30);
+    if (pubOffsets.length >= 2) {
+      const firstPub = pubOffsets[0];
+      const lastPub = pubOffsets[pubOffsets.length - 1];
+      const interval = Math.max(1, Math.round((lastPub - firstPub) / (pubOffsets.length - 1)));
+      nextStartDate = addDays(addDays(addDays(project.startDate, lastPub), interval), -firstPub);
+    }
+
+    const nextProj = createProjectFromPackage(
+      pkg,
+      project.name,
+      project.client,
+      nextStartDate,
+      project.color,
+      nextMonthNum,
+      project.reelsPerSlide ?? 3
+    );
+    const defaults = loadDefaultAssignees();
+    nextProj.tasks = nextProj.tasks.map((t) => ({
+      ...t,
+      assignee: resolveAssignee(t.title, t.category, defaults) || t.assignee,
+    }));
+    setProjects((prev) => [...prev, nextProj]);
+    showToast(`ماه ${toFaNum(nextMonthNum)} پروژه «${project.name}» ساخته شد.`);
+  };
+
+  const handleShiftTask = (
+    projectId: string,
+    taskId: string,
+    deltaDays: number,
+    moveRelated: boolean
+  ) => {
+    setProjects((prev) =>
+      prev.map((p) => {
+        if (p.id !== projectId) return p;
+        const target = p.tasks.find((t) => t.id === taskId);
+        if (!target) return p;
+        const contentMatch = target.title.match(/محتوای(?:\s+(?:ریل|اسلایدی))?\s+(\d+)/);
+        const shootMatch = target.title.match(/ضبط\s+([\d۰-۹]+)/);
+        return {
+          ...p,
+          tasks: p.tasks.map((t) => {
+            const isTarget = t.id === taskId;
+            let isRelated = false;
+            if (moveRelated && !isTarget) {
+              if (contentMatch && t.title.includes(contentMatch[1])) isRelated = true;
+              else if (shootMatch && t.title.includes(`ضبط ${shootMatch[1]}`)) isRelated = true;
+            }
+            return isTarget || isRelated
+              ? { ...t, dayOffset: Math.max(0, t.dayOffset + deltaDays) }
+              : t;
+          }),
+        };
+      })
+    );
+    showToast(`تاریخ ${moveRelated ? 'و وظایف مرتبط ' : ''}به‌روزرسانی شد.`);
+  };
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify({ packages, projects }, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `masterplan-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('فایل بکاپ JSON دانلود شد.');
+  };
+
+  const handleImportJson = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result));
+        if (Array.isArray(data.packages) && data.packages.length > 0) setPackages(data.packages);
+        if (Array.isArray(data.projects)) setProjects(data.projects);
+        showToast('اطلاعات با موفقیت بازیابی شد.');
+      } catch {
+        showToast('فایل JSON معتبر نیست.', 'error');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col text-slate-100">
+      {screen === 'home' ? (
+        <div className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-12 bg-slate-900">
+          <div className="w-full max-w-md bg-slate-800 border border-slate-700 rounded-2xl p-8 shadow-xl space-y-7">
+            {/* Brand Header */}
+            <div className="flex flex-col items-center text-center gap-3">
+              <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center p-3">
+                <img
+                  src="./im-logo.png"
+                  alt="InstaMaster"
+                  className="w-full h-full object-contain brightness-0 invert"
+                />
+              </div>
+              <div>
+                <h1 className="text-3xl font-extrabold text-white tracking-tight">مسترپلن</h1>
+                <p className="text-xs font-medium text-slate-400 mt-1">
+                  برنامه‌ریزی تولید محتوا، تقویم گرافیکی و خروجی اکسل میزیتو
+                </p>
+              </div>
+            </div>
+
+            {/* Primary Actions */}
+            <div className="space-y-3">
+              <button
+                onClick={() => setNewProjectOpen(true)}
+                className="w-full py-3.5 px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors shadow-sm"
+              >
+                <Plus className="w-5 h-5" strokeWidth={2.5} />
+                <span>ساخت پروژه جدید</span>
+              </button>
+
+              <button
+                onClick={() => setScreen('workspace')}
+                className="w-full py-3 px-5 rounded-xl bg-slate-900 hover:bg-slate-700 border border-slate-700 text-slate-100 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+              >
+                <FolderKanban className="w-4 h-4 text-blue-400" />
+                <span>دیدن پروژه‌ها</span>
+                <span className="px-2 py-0.5 text-xs rounded-md bg-slate-800 border border-slate-700 text-slate-200 font-bold tabular-nums">
+                  {projects.length}
+                </span>
+              </button>
+            </div>
+
+            {/* Quick Stats */}
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <div className="rounded-xl bg-slate-900 border border-slate-700/80 px-4 py-3 text-center">
+                <div className="text-xl font-bold text-white tabular-nums">{projects.length}</div>
+                <div className="text-xs text-slate-400 mt-0.5">پروژه فعال</div>
+              </div>
+              <div className="rounded-xl bg-slate-900 border border-slate-700/80 px-4 py-3 text-center">
+                <div className="text-xl font-bold text-white tabular-nums">
+                  {projects.reduce((sum, p) => sum + p.tasks.length, 0)}
+                </div>
+                <div className="text-xs text-slate-400 mt-0.5">کل وظایف</div>
+              </div>
+            </div>
+
+            {/* Secondary Dock */}
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-700/80">
+              <button
+                onClick={() => setCmdOpen(true)}
+                className="flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-slate-200 bg-slate-900 hover:bg-slate-700 border border-slate-700 rounded-xl transition-colors"
+              >
+                <Search className="w-4 h-4 text-slate-400" />
+                <span>جستجو</span>
+              </button>
+              <button
+                onClick={openSettings}
+                className="flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-slate-200 bg-slate-900 hover:bg-slate-700 border border-slate-700 rounded-xl transition-colors"
+              >
+                <Settings className="w-4 h-4 text-slate-400" />
+                <span>تنظیمات</span>
+              </button>
+              <button
+                onClick={handleExportJson}
+                className="flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-slate-200 bg-slate-900 hover:bg-slate-700 border border-slate-700 rounded-xl transition-colors"
+              >
+                <Download className="w-4 h-4 text-slate-400" />
+                <span>بکاپ</span>
+              </button>
+              <label className="flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-slate-200 bg-slate-900 hover:bg-slate-700 border border-slate-700 rounded-xl transition-colors cursor-pointer">
+                <Upload className="w-4 h-4 text-slate-400" />
+                <span>بازیابی</span>
+                <input
+                  type="file"
+                  accept="application/json"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleImportJson(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <Header
+            onHome={() => setScreen('home')}
+            onNewProject={() => setNewProjectOpen(true)}
+            onOpenSearch={() => setCmdOpen(true)}
+            onOpenSettings={openSettings}
+            onExportJson={handleExportJson}
+            onImportJson={handleImportJson}
+          />
+
+          <main className="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6 animate-slide-up">
+            {/* Projects Grid */}
+            <section className="bg-slate-900/55 backdrop-blur-2xl border border-white/10 rounded-3xl p-5">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-sm font-extrabold text-white flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-indigo-400" />
+                  پروژه‌های ثبت‌شده ({toFaNum(projects.length)})
+                </h2>
+              </div>
+
+              {projects.length === 0 ? (
+                <div className="py-10 text-center text-sm text-slate-400">
+                  هنوز پروژه‌ای ثبت نشده است. از دکمه «پروژه جدید» شروع کنید.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {projects.map((p) => {
+                    const nextMonthNum = (p.monthNumber || 1) + 1;
+                    const nextExists = projects.some(
+                      (o) => o.name.trim() === p.name.trim() && (o.monthNumber || 1) === nextMonthNum
+                    );
+                    return (
+                      <div
+                        key={p.id}
+                        onClick={() => setSummaryProject(p)}
+                        className="group bg-slate-800 hover:bg-slate-700/80 border border-slate-700 hover:border-blue-500/60 rounded-2xl p-3.5 flex items-center justify-between gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="w-2.5 h-9 rounded-full shrink-0"
+                            style={{ backgroundColor: p.color }}
+                          />
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-white truncate">{p.name}</div>
+                            <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                              پکیج {p.packageName} · ماه {toFaNum(p.monthNumber || 1)} ·{' '}
+                              <span className="font-mono" dir="ltr">
+                                {formatJalaliSlash(p.startDate)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setCalendarProject(p);
+                            }}
+                            title="تقویم محتوایی (PNG)"
+                            className="p-1.5 rounded-lg text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors"
+                          >
+                            <ImageIcon className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleCreateNextMonth(p);
+                            }}
+                            title={nextExists ? 'ماه بعدی ساخته شده' : 'ساخت ماه بعدی'}
+                            className={`p-1.5 rounded-lg transition-colors ${
+                              nextExists
+                                ? 'text-slate-600 bg-white/5 cursor-not-allowed'
+                                : 'text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20'
+                            }`}
+                          >
+                            <CalendarPlus className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setTgGroup(p.telegramGroupId || '');
+                              setTgTopic(p.telegramTopicId || '');
+                              setTgMention(p.telegramMention || '');
+                              setTelegramProject(p);
+                            }}
+                            title="تنظیمات تلگرام"
+                            className="p-1.5 rounded-lg text-sky-400 bg-sky-500/10 hover:bg-sky-500/20 transition-colors"
+                          >
+                            <Settings className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (confirm(`آیا پروژه «${p.name}» حذف شود؟`)) handleDeleteProject(p.id);
+                            }}
+                            title="حذف"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            <ExcelExportView projects={projects} onShiftTask={handleShiftTask} />
+          </main>
+        </>
+      )}
+
+      {newProjectOpen && (
+        <NewProjectModal
+          packages={packages}
+          onClose={() => setNewProjectOpen(false)}
+          onCreate={handleCreateProject}
+        />
+      )}
+
+      {summaryProject && (() => {
+        const p = summaryProject;
+        const scriptStartDates = Array.from(
+          new Set(
+            p.tasks
+              .filter(
+                (t) =>
+                  t.category === 'script' &&
+                  (t.title.includes('روز اول') || !t.title.includes('روز دوم')) &&
+                  !t.title.includes('طراحی و ارسال')
+              )
+              .sort((a, b) => a.dayOffset - b.dayOffset)
+              .map((t) => formatJalaliSlash(addDays(p.startDate, t.dayOffset)))
+          )
+        );
+        const shootDates = Array.from(
+          new Set(
+            p.tasks
+              .filter((t) => t.category === 'shoot' && t.title.includes('جلسه ضبط'))
+              .sort((a, b) => a.dayOffset - b.dayOffset)
+              .map((t) => formatJalaliSlash(addDays(p.startDate, t.dayOffset)))
+          )
+        );
+        const pubOffsets = p.tasks
+          .filter((t) => t.category === 'publish')
+          .map((t) => t.dayOffset)
+          .sort((a, b) => a - b);
+        const firstPubDate = pubOffsets.length > 0 ? formatJalaliSlash(addDays(p.startDate, pubOffsets[0])) : '—';
+        const lastPubDate = pubOffsets.length > 0 ? formatJalaliSlash(addDays(p.startDate, pubOffsets[pubOffsets.length - 1])) : '—';
+        const rhythm =
+          pubOffsets.length >= 2
+            ? Math.max(1, Math.round((pubOffsets[pubOffsets.length - 1] - pubOffsets[0]) / (pubOffsets.length - 1)))
+            : null;
+        const analysisDates = Array.from(
+          new Set(
+            p.tasks
+              .filter((t) => t.category === 'report' && t.title.includes('تحلیل') && !t.title.includes('یادآوری'))
+              .sort((a, b) => a.dayOffset - b.dayOffset)
+              .map((t) => formatJalaliSlash(addDays(p.startDate, t.dayOffset)))
+          )
+        );
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-fade-in"
+            onClick={() => setSummaryProject(null)}
+          >
+            <div
+              className="w-full max-w-lg bg-slate-900/95 backdrop-blur-2xl border border-white/15 rounded-3xl shadow-2xl overflow-hidden animate-scale-in"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: p.color }} />
+                  <div>
+                    <h3 className="text-base font-extrabold text-white">{p.name}</h3>
+                    <p className="text-xs text-slate-400">
+                      پکیج {p.packageName} · ماه {toFaNum(p.monthNumber || 1)}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setSummaryProject(null)}
+                  className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                  <div className="flex items-center gap-1.5 text-xs text-sky-400 mb-1">
+                    <Calendar className="w-4 h-4" /> شروع پروژه
+                  </div>
+                  <div className="text-sm font-mono font-bold text-white" dir="ltr">
+                    {formatJalaliSlash(p.startDate)}
+                  </div>
+                </div>
+                <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                  <div className="flex items-center gap-1.5 text-xs text-violet-400 mb-1">
+                    <FileText className="w-4 h-4" /> شروع سناریونویسی
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 font-mono text-xs font-bold text-white" dir="ltr">
+                    {scriptStartDates.length ? scriptStartDates.map((d) => <span key={d}>{d}</span>) : '—'}
+                  </div>
+                </div>
+                <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                  <div className="flex items-center gap-1.5 text-xs text-rose-400 mb-1">
+                    <Clapperboard className="w-4 h-4" /> تاریخ جلسه ضبط
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 font-mono text-xs font-bold text-white" dir="ltr">
+                    {shootDates.length ? shootDates.map((d) => <span key={d}>{d}</span>) : '—'}
+                  </div>
+                </div>
+                <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                  <div className="flex items-center gap-1.5 text-xs text-indigo-400 mb-1">
+                    <LineChart className="w-4 h-4" /> تاریخ جلسه تحلیل
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 font-mono text-xs font-bold text-white" dir="ltr">
+                    {analysisDates.length ? analysisDates.map((d) => <span key={d}>{d}</span>) : '—'}
+                  </div>
+                </div>
+                <div className="bg-emerald-500/10 border border-emerald-400/25 rounded-2xl p-3.5 sm:col-span-2">
+                  <div className="flex items-center gap-1.5 text-xs text-emerald-400 mb-1">
+                    <Play className="w-4 h-4" /> بازه انتشار محتواها
+                  </div>
+                  <div className="text-sm font-mono font-bold text-white" dir="ltr">
+                    {firstPubDate} <span className="font-sans text-emerald-300 font-normal mx-1">تا</span> {lastPubDate}
+                  </div>
+                  {rhythm && (
+                    <div className="text-[11px] text-emerald-300 mt-1">
+                      {toFaNum(pubOffsets.length)} محتوا · هر {toFaNum(rhythm)} روز یک‌بار
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {settingsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-fade-in"
+          onClick={() => setSettingsOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl bg-slate-900/95 backdrop-blur-2xl border border-white/15 rounded-3xl shadow-2xl overflow-hidden animate-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+              <h3 className="text-base font-extrabold text-white">تنظیمات سیستم</h3>
+              <button
+                onClick={() => setSettingsOpen(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
+              <div>
+                <h4 className="text-xs font-extrabold text-white mb-1">
+                  مسئول‌های پیش‌فرض هر وظیفه
+                </h4>
+                <p className="text-[11px] text-slate-400 mb-3">
+                  برای چند مسئول، نام‌ها را با ویرگول جدا کنید (مثلاً: علی، رضا).
+                </p>
+                <div className="space-y-2">
+                  {ASSIGNEE_TASK_TYPES.map((item) => {
+                    const cat = CATEGORY_LIST.find((c) => c.id === item.cat) || CATEGORY_LIST[0];
+                    return (
+                      <div key={item.key} className="flex items-center gap-2">
+                        <span className="shrink-0 w-[58px] inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-lg text-[10px] font-semibold bg-white/5 border border-white/10 text-slate-300">
+                          <span className={`w-1.5 h-1.5 rounded-full ${cat.dot}`} />
+                          {cat.shortLabel}
+                        </span>
+                        <span className="text-xs text-slate-300 w-[165px] shrink-0 truncate">
+                          {item.label}
+                        </span>
+                        <input
+                          type="text"
+                          value={defaultAssigneesInput[item.key] || ''}
+                          onChange={(e) =>
+                            setDefaultAssigneesInput((prev) => ({
+                              ...prev,
+                              [item.key]: e.target.value,
+                            }))
+                          }
+                          placeholder="مثلاً: علی، رضا"
+                          className="flex-1 min-w-0 px-2.5 py-1.5 text-xs border rounded-lg"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-white/10">
+                <label className="block text-xs font-extrabold text-white mb-1.5">
+                  توکن ربات تلگرام (BotFather)
+                </label>
+                <input
+                  type="password"
+                  value={botTokenInput}
+                  onChange={(e) => setBotTokenInput(e.target.value)}
+                  placeholder="123456789:ABCdefGHI..."
+                  className="w-full px-3 py-2 text-sm font-mono border rounded-xl"
+                  dir="ltr"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  onClick={() => setSettingsOpen(false)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl"
+                >
+                  انصراف
+                </button>
+                <button
+                  onClick={() => {
+                    saveBotToken(botTokenInput.trim());
+                    saveDefaultAssignees(defaultAssigneesInput);
+                    setProjects((prev) =>
+                      prev.map((p) => ({
+                        ...p,
+                        tasks: p.tasks.map((t) => ({
+                          ...t,
+                          assignee:
+                            resolveAssignee(t.title, t.category, defaultAssigneesInput) || t.assignee,
+                        })),
+                      }))
+                    );
+                    setSettingsOpen(false);
+                    showToast('تنظیمات ذخیره و روی همه پروژه‌ها اعمال شد.');
+                  }}
+                  className="px-5 py-2 text-xs font-extrabold text-slate-950 bg-white hover:bg-indigo-100 rounded-xl shadow-lg"
+                >
+                  ذخیره و اعمال
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {telegramProject && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-fade-in"
+          onClick={() => setTelegramProject(null)}
+        >
+          <div
+            className="w-full max-w-md bg-slate-900/95 backdrop-blur-2xl border border-white/15 rounded-3xl shadow-2xl overflow-hidden animate-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+              <h3 className="text-base font-extrabold text-white">
+                تنظیمات تلگرام «{telegramProject.name}»
+              </h3>
+              <button
+                onClick={() => setTelegramProject(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  آیدی گروه (Chat ID)
+                </label>
+                <input
+                  value={tgGroup}
+                  onChange={(e) => setTgGroup(e.target.value)}
+                  placeholder="-1001234567890"
+                  className="w-full px-3 py-2 text-sm font-mono border rounded-xl"
+                  dir="ltr"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  آیدی تاپیک (اختیاری)
+                </label>
+                <input
+                  value={tgTopic}
+                  onChange={(e) => setTgTopic(e.target.value)}
+                  placeholder="42"
+                  className="w-full px-3 py-2 text-sm font-mono border rounded-xl"
+                  dir="ltr"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  تگ / منشن در کپشن (اختیاری)
+                </label>
+                <input
+                  value={tgMention}
+                  onChange={(e) => setTgMention(e.target.value)}
+                  placeholder="@client_id"
+                  className="w-full px-3 py-2 text-sm font-mono border rounded-xl"
+                  dir="ltr"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  onClick={() => setTelegramProject(null)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl"
+                >
+                  انصراف
+                </button>
+                <button
+                  onClick={() => {
+                    setProjects((prev) =>
+                      prev.map((p) =>
+                        p.id !== telegramProject.id
+                          ? p
+                          : {
+                              ...p,
+                              telegramGroupId: tgGroup.trim(),
+                              telegramTopicId: tgTopic.trim(),
+                              telegramMention: tgMention.trim(),
+                            }
+                      )
+                    );
+                    setTelegramProject(null);
+                    showToast('تنظیمات تلگرام پروژه ذخیره شد.');
+                  }}
+                  className="px-5 py-2 text-xs font-extrabold text-slate-950 bg-white hover:bg-indigo-100 rounded-xl shadow-lg"
+                >
+                  ذخیره
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {calendarProject && (
+        <ContentCalendarModal
+          project={calendarProject}
+          onClose={() => setCalendarProject(null)}
+        />
+      )}
+
+      <ToastContainer
+        toasts={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
+
+      <CommandPalette
+        open={cmdOpen}
+        projects={projects}
+        theme="dark"
+        onClose={() => setCmdOpen(false)}
+        onNewProject={() => setNewProjectOpen(true)}
+        onOpenWorkspace={() => setScreen('workspace')}
+        onOpenSettings={openSettings}
+        onToggleTheme={() => {}}
+        onOpenProjectCalendar={(p) => setCalendarProject(p)}
+      />
+    </div>
+  );
+}
+
+export default App;
