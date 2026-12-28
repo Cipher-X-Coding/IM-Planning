@@ -9,7 +9,7 @@ import {
   getPersianWeekday,
   toFaNum,
 } from '../utils/date';
-import { loadBotToken } from '../utils/storage';
+import { loadBotToken, loadCalendarCaption } from '../utils/storage';
 import { isSlideContent } from '../utils/packageGenerator';
 
 interface ContentCalendarModalProps {
@@ -125,13 +125,13 @@ export const ContentCalendarModal: React.FC<ContentCalendarModalProps> = ({
       if (!blob) throw new Error('تولید تصویر ناموفق بود');
 
       const mention = (project.telegramMention || '').trim();
-      const caption = [
-        `📅 تقویم محتوایی ${project.name} (ماه ${project.monthNumber || 1})`,
-        `پکیج: ${project.packageName}`,
-        mention ? `\n${mention}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n');
+      const template = loadCalendarCaption();
+      const caption = template
+        .replace(/\{name\}/g, project.name)
+        .replace(/\{month\}/g, String(project.monthNumber || 1))
+        .replace(/\{package\}/g, project.packageName || '')
+        .replace(/\{mention\}/g, mention)
+        .trim();
 
       const form = new FormData();
       form.append('chat_id', chatId);

@@ -115,3 +115,26 @@ export function savePackages(packages: PackageTemplate[]) {
     // ignore storage quota errors
   }
 }
+
+const CALENDAR_CAPTION_KEY = 'im_planning_calendar_caption_v1';
+
+export const DEFAULT_CALENDAR_CAPTION =
+  '📅 تقویم محتوایی {name} (ماه {month})\nپکیج: {package}\n\n{mention}';
+
+export function loadCalendarCaption(): string {
+  try {
+    const val = localStorage.getItem(CALENDAR_CAPTION_KEY);
+    return val && val.trim() ? val : DEFAULT_CALENDAR_CAPTION;
+  } catch {
+    return DEFAULT_CALENDAR_CAPTION;
+  }
+}
+
+export function saveCalendarCaption(caption: string) {
+  try {
+    localStorage.setItem(CALENDAR_CAPTION_KEY, caption);
+  } catch {
+    // ignore storage errors
+  }
+}
+
