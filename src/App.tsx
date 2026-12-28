@@ -366,7 +366,7 @@ export function App() {
       ) : (
         <>
           <Header
-            onHome={() => setScreen('home')}
+            onGoHome={() => setScreen('home')}
             onNewProject={() => setNewProjectOpen(true)}
             onOpenSearch={() => setCmdOpen(true)}
             onOpenSettings={openSettings}
