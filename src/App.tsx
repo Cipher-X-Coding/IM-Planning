@@ -100,6 +100,62 @@ export function App() {
   const [tgGroup, setTgGroup] = useState('');
   const [tgTopic, setTgTopic] = useState('');
   const [tgMention, setTgMention] = useState('');
+  const [tgLink, setTgLink] = useState('');
+  const [tgLoadingChats, setTgLoadingChats] = useState(false);
+  const [tgDiscovered, setTgDiscovered] = useState<
+    Array<{ chatId: string; title: string; topicId?: string }>
+  >([]);
+
+  const parseTelegramLink = (raw: string) => {
+    setTgLink(raw);
+    const match = raw.match(/t\.me\/c\/(\d+)\/(\d+)(?:\/(\d+))?/);
+    if (!match) return;
+    const chatId = `-100${match[1]}`;
+    setTgGroup(chatId);
+    if (match[3]) {
+      setTgTopic(match[2]);
+      showToast(`آیدی گروه (${chatId}) و تاپیک (${match[2]}) استخراج شد.`);
+    } else {
+      showToast(`آیدی گروه (${chatId}) استخراج شد.`);
+    }
+  };
+
+  const handleFetchTelegramChats = async () => {
+    const token = loadBotToken().trim();
+    if (!token) {
+      showToast('ابتدا توکن ربات تلگرام را در تنظیمات سیستم وارد کنید.', 'error');
+      return;
+    }
+    setTgLoadingChats(true);
+    try {
+      const res = await fetch(`https://api.telegram.org/bot${token}/getUpdates`);
+      const data = await res.json();
+      if (!data.ok || !Array.isArray(data.result)) {
+        throw new Error(data.description || 'پاسخ نامعتبر از تلگرام');
+      }
+      const seen = new Map<string, { chatId: string; title: string; topicId?: string }>();
+      for (const upd of data.result) {
+        const msg = upd.message || upd.channel_post || upd.edited_message;
+        if (!msg || !msg.chat) continue;
+        const chatId = String(msg.chat.id);
+        const title = msg.chat.title || msg.chat.username || chatId;
+        const topicId = msg.message_thread_id ? String(msg.message_thread_id) : undefined;
+        const key = `${chatId}:${topicId || ''}`;
+        if (!seen.has(key)) seen.set(key, { chatId, title, topicId });
+      }
+      const list = Array.from(seen.values());
+      setTgDiscovered(list);
+      if (list.length === 0) {
+        showToast('گروهی یافت نشد. یک پیام جدید در گروه بفرستید و دوباره امتحان کنید.', 'error');
+      } else {
+        showToast(`${toFaNum(list.length)} گروه/تاپیک از ربات دریافت شد.`);
+      }
+    } catch {
+      showToast('دریافت لیست گروه‌ها از تلگرام ناموفق بود.', 'error');
+    } finally {
+      setTgLoadingChats(false);
+    }
+  };
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -821,6 +877,54 @@ export function App() {
               </button>
             </div>
             <div className="p-6 space-y-4">
+              {/* Auto-extract from message link */}
+              <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-700 space-y-2">
+                <label className="block text-xs font-bold text-slate-200">
+                  استخراج خودکار از لینک پیام تلگرام
+                </label>
+                <input
+                  value={tgLink}
+                  onChange={(e) => parseTelegramLink(e.target.value)}
+                  placeholder="https://t.me/c/1234567890/42/105"
+                  className="w-full px-3 py-2 text-xs font-mono border rounded-xl"
+                  dir="ltr"
+                />
+                <p className="text-[11px] text-slate-400">
+                  در تلگرام روی پیام داخل تاپیک راست‌کلیک کرده و Copy Message Link را بزنید و اینجا پیست کنید.
+                </p>
+              </div>
+
+              {/* Fetch groups from Bot */}
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={handleFetchTelegramChats}
+                  disabled={tgLoadingChats}
+                  className="w-full py-2 px-3 rounded-xl text-xs font-bold text-sky-300 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 transition-colors disabled:opacity-50"
+                >
+                  {tgLoadingChats ? 'در حال دریافت از تلگرام...' : 'دریافت لیست گروه‌ها و تاپیک‌ها از ربات'}
+                </button>
+                {tgDiscovered.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-auto">
+                    {tgDiscovered.map((item) => (
+                      <button
+                        key={`${item.chatId}:${item.topicId || ''}`}
+                        type="button"
+                        onClick={() => {
+                          setTgGroup(item.chatId);
+                          if (item.topicId) setTgTopic(item.topicId);
+                          showToast(`انتخاب شد: ${item.title}`);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-900 hover:bg-blue-600/30 border border-slate-700 hover:border-blue-500/50 text-slate-200 transition-colors"
+                      >
+                        {item.title}
+                        {item.topicId ? ` · تاپیک ${item.topicId}` : ''}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   آیدی گروه (Chat ID)
