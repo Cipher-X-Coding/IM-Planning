@@ -29,7 +29,8 @@ export function isMainAnalysisTask(t: ProjectTask): boolean {
  */
 export function resolveScheduleConflicts(
   project: Project,
-  existingProjects: Project[]
+  existingProjects: Project[],
+  avoidHolidaysFn?: (iso: string) => boolean
 ): { project: Project; adjustedCount: number } {
   const shootCount = new Map<string, number>();
   const analysisCount = new Map<string, number>();
@@ -56,6 +57,7 @@ export function resolveScheduleConflicts(
     const currentIso = addDays(project.startDate, t.dayOffset);
     const canPlace = (iso: string) => {
       if (isFriday(iso)) return false;
+      if (avoidHolidaysFn && avoidHolidaysFn(iso)) return false;
       if (isShoot) return (shootCount.get(iso) || 0) < 1;
       return (analysisCount.get(iso) || 0) < 2;
     };
