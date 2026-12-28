@@ -223,11 +223,11 @@ export const ContentCalendarModal: React.FC<ContentCalendarModalProps> = ({
         </div>
 
         {/* Scrollable Poster Preview */}
-        <div className="flex-1 overflow-auto p-4 sm:p-6 bg-slate-950/80 flex justify-center">
+        <div className="flex-1 overflow-auto p-4 sm:p-6 bg-slate-950/80 flex justify-center items-start">
           <div
             ref={posterRef}
             dir="rtl"
-            className="relative w-[794px] shrink-0 overflow-hidden select-none text-slate-900 flex flex-col"
+            className="relative w-[794px] shrink-0 overflow-hidden select-none text-slate-900 flex flex-col min-h-fit"
             style={{
               width: '794px',
               backgroundImage: 'url(./calendar-bg.jpg)',
