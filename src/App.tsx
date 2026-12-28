@@ -512,7 +512,7 @@ export function App() {
                     return (
                       <div
                         key={groupName}
-                        className="bg-slate-800 border border-slate-700 rounded-2xl p-4 space-y-3"
+                        className="card-glass rounded-2xl p-4 space-y-3"
                       >
                         {/* Project Header */}
                         <div className="flex items-center justify-between gap-2">
