@@ -433,82 +433,105 @@ export function App() {
                   هنوز پروژه‌ای ثبت نشده است. از دکمه «پروژه جدید» شروع کنید.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {projects.map((p) => {
-                    const nextMonthNum = (p.monthNumber || 1) + 1;
-                    const nextExists = projects.some(
-                      (o) => o.name.trim() === p.name.trim() && (o.monthNumber || 1) === nextMonthNum
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
+                  {Array.from(
+                    projects.reduce((map, p) => {
+                      const key = p.name.trim();
+                      const list = map.get(key) || [];
+                      list.push(p);
+                      map.set(key, list);
+                      return map;
+                    }, new Map<string, Project[]>())
+                  ).map(([groupName, groupProjects]) => {
+                    const sortedMonths = [...groupProjects].sort(
+                      (a, b) => (a.monthNumber || 1) - (b.monthNumber || 1)
                     );
+                    const latest = sortedMonths[sortedMonths.length - 1];
                     return (
                       <div
-                        key={p.id}
-                        onClick={() => setSummaryProject(p)}
-                        className="group bg-slate-800 hover:bg-slate-700/80 border border-slate-700 hover:border-blue-500/60 rounded-2xl p-3.5 flex items-center justify-between gap-2.5 cursor-pointer transition-colors"
+                        key={groupName}
+                        className="bg-slate-800 border border-slate-700 rounded-2xl p-4 space-y-3"
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span
-                            className="w-2.5 h-9 rounded-full shrink-0"
-                            style={{ backgroundColor: p.color }}
-                          />
-                          <div className="min-w-0">
-                            <div className="text-sm font-bold text-white truncate">{p.name}</div>
-                            <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                              پکیج {p.packageName} · ماه {toFaNum(p.monthNumber || 1)} ·{' '}
-                              <span className="font-mono" dir="ltr">
-                                {formatJalaliSlash(p.startDate)}
-                              </span>
+                        {/* Project Header */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className="w-2.5 h-8 rounded-full shrink-0"
+                              style={{ backgroundColor: latest.color }}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold text-white truncate">
+                                {groupName}
+                              </div>
+                              <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                                پکیج {latest.packageName} · {toFaNum(sortedMonths.length)} ماه
+                              </div>
                             </div>
                           </div>
-                        </div>
-
-                        <div className="flex items-center gap-1 shrink-0">
                           <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setCalendarProject(p);
-                            }}
-                            title="تقویم محتوایی (PNG)"
-                            className="p-1.5 rounded-lg text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors"
-                          >
-                            <ImageIcon className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleCreateNextMonth(p);
-                            }}
-                            title={nextExists ? 'ماه بعدی ساخته شده' : 'ساخت ماه بعدی'}
-                            className={`p-1.5 rounded-lg transition-colors ${
-                              nextExists
-                                ? 'text-slate-600 bg-white/5 cursor-not-allowed'
-                                : 'text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20'
-                            }`}
+                            onClick={() => handleCreateNextMonth(latest)}
+                            title="ساخت ماه بعدی"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-blue-300 bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/30 transition-colors shrink-0"
                           >
                             <CalendarPlus className="w-3.5 h-3.5" />
+                            <span>ماه بعدی</span>
                           </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setTgGroup(p.telegramGroupId || '');
-                              setTgTopic(p.telegramTopicId || '');
-                              setTgMention(p.telegramMention || '');
-                              setTelegramProject(p);
-                            }}
-                            title="تنظیمات تلگرام"
-                            className="p-1.5 rounded-lg text-sky-400 bg-sky-500/10 hover:bg-sky-500/20 transition-colors"
-                          >
-                            <Settings className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (confirm(`آیا پروژه «${p.name}» حذف شود؟`)) handleDeleteProject(p.id);
-                            }}
-                            title="حذف"
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                        </div>
+
+                        {/* Nested Months List */}
+                        <div className="space-y-1.5 pt-2 border-t border-slate-700/80">
+                          {sortedMonths.map((p) => (
+                            <div
+                              key={p.id}
+                              onClick={() => setSummaryProject(p)}
+                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-700/80 border border-slate-700/70 hover:border-blue-500/50 cursor-pointer transition-colors"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-xs font-bold text-slate-100 shrink-0">
+                                  ماه {toFaNum(p.monthNumber || 1)}
+                                </span>
+                                <span className="text-[11px] text-slate-400 font-mono truncate" dir="ltr">
+                                  {formatJalaliSlash(p.startDate)}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCalendarProject(p);
+                                  }}
+                                  title="تقویم محتوایی (PNG)"
+                                  className="p-1.5 rounded-lg text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors"
+                                >
+                                  <ImageIcon className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setTgGroup(p.telegramGroupId || '');
+                                    setTgTopic(p.telegramTopicId || '');
+                                    setTgMention(p.telegramMention || '');
+                                    setTelegramProject(p);
+                                  }}
+                                  title="تنظیمات تلگرام"
+                                  className="p-1.5 rounded-lg text-sky-400 bg-sky-500/10 hover:bg-sky-500/20 transition-colors"
+                                >
+                                  <Settings className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (confirm(`آیا ماه ${p.monthNumber || 1} پروژه «${p.name}» حذف شود؟`))
+                                      handleDeleteProject(p.id);
+                                  }}
+                                  title="حذف این ماه"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     );
