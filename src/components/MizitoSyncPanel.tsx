@@ -13,12 +13,17 @@ import {
   Users,
   Wrench,
   X,
+  Terminal,
+  FileDown,
+  Copy,
 } from 'lucide-react';
 import {
   autoMapAssignees,
   clearSyncedMarks,
   describePrepared,
   downloadMizitoCsv,
+  downloadMizitoWorkbook,
+  buildMizitoConsoleImportScript,
   fetchMizitoUsers,
   loadMizitoHost,
   loadMizitoToken,
@@ -109,6 +114,38 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
       setStep('connected');
     }
   };
+
+  /** کپی اسکریپت ایمپورت برای اجرا در کنسولِ تب لاگین‌شده میزیتو (مسیر بدون پروکسی) */
+  const copyConsoleScript = () => {
+    let labelAssign: Record<string, string> = {};
+    try {
+      labelAssign = JSON.parse(labelAssignRaw || '{}');
+    } catch {
+      labelAssign = {};
+    }
+    let fieldIndexes: Record<string, number> | number[] = [];
+    try {
+      fieldIndexes = JSON.parse(fieldIndexesRaw || '[]');
+    } catch {
+      fieldIndexes = [];
+    }
+    const title = single ? importTitle || single : importTitle.trim() || 'ایمپورت مسترپلن';
+    const script = buildMizitoConsoleImportScript({
+      projectTitle: title,
+      people,
+      memberAssign: userMap,
+      labelAssign,
+      fieldIndexes,
+      importType,
+      kanbanDoneListTitle: kanbanDoneList,
+    });
+    navigator.clipboard?.writeText(script);
+    onMessage?.('اسکریپت ایمپورت کپی شد؛ در کنسولِ تب میزیتو Paste کنید.', 'ok');
+  };
+
+  const consoleExportName = single
+    ? `mizito-${single.replace(/\s+/g, '-')}`
+    : 'mizito-all-projects';
 
   const connect = () =>
     guard('connecting', async () => {
@@ -255,6 +292,55 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                 سرور dev را کامل ببندید و دوباره «npm run dev» را اجرا کنید
               </span>
             )}
+          </div>
+
+          {/* مسیر پیشنهادی: ایمپورت مستقیم از کنسول میزیتو (بدون پروکسی) */}
+          <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.08] p-3.5 space-y-2.5">
+            <div className="flex items-center gap-2 text-emerald-300 text-xs font-extrabold">
+              <Terminal className="w-4 h-4" />
+              مسیر پیشنهادی: ایمپورت مستقیم از کنسول میزیتو (بدون پروکسی)
+            </div>
+            <p className="text-[11px] text-emerald-100/80 leading-relaxed">
+              تست کنسول شما نشان داد درخواست‌ها <strong>از داخل تب میزیتو</strong> با وضعیت{' '}
+              <span dir="ltr" className="font-mono text-emerald-300">200</span> برمی‌گردند، اما از بیرون (سرور
+              dev) با <span dir="ltr" className="font-mono text-rose-300">400</span> رد می‌شوند. پس این مسیر
+              هیچ‌کاری با پروکسی ندارد و مستقیم از کنسول تبِ لاگین‌شده میزیتو انجام می‌شود.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => downloadMizitoWorkbook(rows, consoleExportName)}
+                disabled={!rows.length}
+                className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-[11px] font-extrabold rounded-xl transition-all active:scale-95"
+              >
+                <FileDown className="w-4 h-4" />
+                ۱. دانلود فایل اکسل ({toFaNum(rows.length)} وظیفه)
+              </button>
+              <button
+                type="button"
+                onClick={copyConsoleScript}
+                disabled={!rows.length}
+                className="flex items-center gap-2 px-4 py-2 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 text-emerald-200 border border-emerald-400/30 text-[11px] font-extrabold rounded-xl transition-all active:scale-95"
+              >
+                <Copy className="w-4 h-4" />
+                ۲. کپی اسکریپت ایمپورت
+              </button>
+            </div>
+            <ol className="text-[10px] text-slate-300 leading-loose space-y-0.5">
+              <li>۱. روی «دانلود فایل اکسل» بزنید و فایل را همان‌جا نگه دارید.</li>
+              <li>
+                ۲. به تبِ لاگین‌شده میزیتو (مثل{' '}
+                <span dir="ltr" className="font-mono text-slate-400">office.mizito.ir</span>) بروید، F12 را بزنید و
+                وارد تب Console شوید.
+              </li>
+              <li>۳. اسکریپت کپی‌شده را Paste و Enter بزنید؛ یک دکمه روی صفحه ظاهر می‌شود.</li>
+              <li>۴. روی «انتخاب فایل اکسل» بزنید و همان فایل دانلودی را انتخاب کنید؛ سپس دکمه سبز ساخت پروژه را بزنید.</li>
+              <li>۵. خروجی هر مرحله (آپلود / پیش‌نمایش / ساخت پروژه) در همین کنسول چاپ می‌شود؛ اگر خطا دیدید، متن آن را بفرستید.</li>
+            </ol>
+            <p className="text-[10px] text-slate-500 leading-relaxed">
+              نگاشت «افراد» داخل خود اسکریپت انجام می‌شود: اول نگاشت‌های دستی همین صفحه، بعد تطبیق تقریبیِ نام‌ها با
+              اعضای فضای کار میزیتو (getUsers). هیچی از فایل شما تغییر نمی‌کند.
+            </p>
           </div>
 
           {/* Token */}
