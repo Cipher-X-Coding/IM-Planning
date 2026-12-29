@@ -43,6 +43,45 @@ function systemUpdaterPlugin(): Plugin {
         }
       })
 
+      server.middlewares.use('/api/mizito/upload', async (req, res) => {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        if (req.method !== 'POST') {
+          res.statusCode = 405
+          res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
+          return
+        }
+        const token = String(req.headers['x-mizito-token'] || '')
+        if (!token) {
+          res.statusCode = 400
+          res.end(JSON.stringify({ ok: false, error: 'missing token' }))
+          return
+        }
+        try {
+          const chunks: Buffer[] = []
+          for await (const chunk of req) chunks.push(chunk as Buffer)
+          const raw = Buffer.concat(chunks)
+          const upstream = await fetch('https://app.mizito.ir/api/content/upload', {
+            method: 'POST',
+            headers: {
+              'content-type': String(req.headers['content-type'] || 'multipart/form-data'),
+              'x-token': token,
+            },
+            body: raw,
+          })
+          const text = await upstream.text()
+          res.statusCode = upstream.status
+          res.end(text)
+        } catch (err) {
+          res.statusCode = 502
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: err instanceof Error ? err.message : 'خطا در آپلود فایل در میزیتو',
+            })
+          )
+        }
+      })
+
       server.middlewares.use('/api/mizito/call', async (req, res) => {
         res.setHeader('Content-Type', 'application/json; charset=utf-8')
         if (req.method !== 'POST') {

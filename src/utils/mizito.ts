@@ -7,7 +7,7 @@
  * - توکن فقط در localStorage مرورگر نگه داشته می‌شود و هرگز در لاگ یا کد چاپ نمی‌شود.
  * - این API رسمی نیست؛ ممکن است با آپدیت میزیتو تغییر کند.
  */
-import { Project } from '../types';
+import type { Project } from '../types';
 import { CATEGORIES } from '../data/categories';
 import { addDays, formatJalaliSlash, jalaliToGregorianIso } from './date';
 import { normalizeSearchText } from './fuzzySearch';
@@ -115,7 +115,7 @@ export function saveMizitoUserMap(map: Record<string, string>) {
   safeSet(USER_MAP_KEY, JSON.stringify(map));
 }
 
-/** کلید تسک‌های ارسال‌شده تا آپدیت مجدد باعث دوباره‌سازی نشود */
+/** سابقه ایمپورت‌های گروهی (کلید -> زمان و تعداد) */
 function loadSynced(): Record<string, string> {
   try {
     const raw = safeGet(SYNCED_KEY);
@@ -125,10 +125,18 @@ function loadSynced(): Record<string, string> {
   }
 }
 
-function markSynced(key: string) {
-  const map = loadSynced();
-  map[key] = new Date().toISOString();
+function saveSynced(map: Record<string, string>) {
   safeSet(SYNCED_KEY, JSON.stringify(map));
+}
+
+export function recordImport(key: string, count: number) {
+  const map = loadSynced();
+  map[key] = `${new Date().toISOString()}|${count}`;
+  saveSynced(map);
+}
+
+export function loadImportHistory(): Record<string, string> {
+  return loadSynced();
 }
 
 export function clearSyncedMarks() {
@@ -202,53 +210,6 @@ export async function fetchMizitoLabels(): Promise<Record<string, unknown>> {
   return data || {};
 }
 
-async function createMizitoLabel(title: string): Promise<string | null> {
-  try {
-    await mizitoCall('labels.add', { title, color: 'light-blue', type: 'task' });
-    const all = await fetchMizitoLabels();
-    const list = (all?.labels || all) as { _id?: string; title?: string }[] | undefined;
-    if (Array.isArray(list)) {
-      const found = list.find((l) => l?.title && l.title.trim() === title.trim());
-      if (found?._id) return found._id;
-    }
-  } catch {
-    /* اگر ساخت برچسب نشد، تسک بدون برچسب ارسال می‌شود */
-  }
-  return null;
-}
-
-/** کش برچسب‌ها تا هر بار از میزیتو خوانده نشود */
-let labelCache: Record<string, string> | null = null;
-
-async function resolveLabelIds(titles: string[]): Promise<string[]> {
-  const ids: string[] = [];
-  for (const title of titles) {
-    if (!title) continue;
-    if (!labelCache) {
-      const all = await fetchMizitoLabels();
-      const list = (all?.labels || all) as { _id?: string; title?: string }[] | unknown;
-      const map: Record<string, string> = {};
-      if (Array.isArray(list)) {
-        for (const l of list) {
-          if (l && typeof l === 'object' && l._id && l.title) map[l.title.trim()] = l._id;
-        }
-      }
-      labelCache = map;
-    }
-    const existing = labelCache[title.trim()];
-    if (existing) {
-      ids.push(existing);
-      continue;
-    }
-    const created = await createMizitoLabel(title.trim());
-    if (created) {
-      labelCache[title.trim()] = created;
-      ids.push(created);
-    }
-  }
-  return ids;
-}
-
 /* ------------------------------------------------------------------ */
 /* ساخت ردیف‌ها                                                       */
 /* ------------------------------------------------------------------ */
@@ -269,8 +230,14 @@ export function jalaliTextToIso(jalali: string): string | null {
   }
 }
 
+/** کلید سابقه ایمپورت برای یک پروژه (با تغییر تاریخ شروع یا تعداد وظایف عوض می‌شود) */
+export function projectImportKey(project: Project): string {
+  return `${project.id}:${project.startDate}:${project.tasks.length}`;
+}
+
 export function buildMizitoRows(project: Project): MizitoRow[] {
-  const synced = loadSynced();
+  const history = loadSynced();
+  const already = Boolean(history[projectImportKey(project)]);
   const rows = project.tasks
     .slice()
     .sort((a, b) => a.dayOffset - b.dayOffset)
@@ -291,83 +258,170 @@ export function buildMizitoRows(project: Project): MizitoRow[] {
         jalaliDate,
         objectTitle: project.name,
         deadlineIso: gregorianIsoToMizitoDeadline(isoDate),
-        alreadySynced: Boolean(synced[taskKey]),
+        alreadySynced: already,
       };
     });
   return rows;
 }
 
 /* ------------------------------------------------------------------ */
-/* همگام‌سازی                                                         */
+/* ایمپورت گروهی (همان بخش Import داخل پروژه‌های میزیتو)               */
 /* ------------------------------------------------------------------ */
+/* جریان کار دقیقاً مثل ویزارد وب میزیتو است:
+   ۱) آپلود فایل اکسل در `POST /api/content/upload` -> شناسه محتوا (contentId)
+   ۲) `projects.importPrepare` -> پیش‌نمایش ردیف‌ها
+   ۳) `projects.import`       -> ساخت یکجا پروژه و همه وظایف            */
 
-export interface MizitoSyncOptions {
-  force?: boolean;
-  rows: MizitoRow[];
-  projectId: string;
-  userMap: Record<string, string>;
-  labelMode?: 'skip' | 'create';
-  onProgress?: (done: number, total: number, current: string) => void;
+import * as XLSX from 'xlsx';
+
+function toWorkbookBlob(rows: MizitoRow[], sheetTitle = 'وظایف میزیتو'): Blob {
+  const data = rows.map((r) => ({
+    'عنوان وظیفه': r.title,
+    'توضیحات وظیفه': r.notes.replace(/\r?\n/g, ' / '),
+    'برچسب ها': r.label,
+    'افراد': r.people || '',
+    'زمان وظیفه': r.jalaliDate,
+    'عنوان ابست': r.objectTitle,
+  }));
+  const ws = XLSX.utils.json_to_sheet(data);
+  ws['!views'] = [{ rightToLeft: true }];
+  ws['!cols'] = [{ wch: 42 }, { wch: 46 }, { wch: 14 }, { wch: 22 }, { wch: 14 }, { wch: 26 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, sheetTitle.slice(0, 31));
+  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
+  return new Blob([out], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
 }
 
-export interface MizitoSyncResult {
-  pushed: number;
-  skipped: number;
-  failed: { title: string; error: string }[];
-}
-
-export async function syncRowsToMizito(opts: MizitoSyncOptions): Promise<MizitoSyncResult> {
-  const result: MizitoSyncResult = { pushed: 0, skipped: 0, failed: [] };
-  if (!opts.projectId) throw new Error('پروژه مقصد در میزیتو انتخاب نشده است.');
-
-  const todo = opts.rows.filter((r) => opts.force || !r.alreadySynced);
-  const total = todo.length;
-
-  for (let i = 0; i < total; i++) {
-    const row = todo[i];
-    opts.onProgress?.(i, total, row.title);
-    try {
-      const assignee = opts.userMap[row.people] ? [opts.userMap[row.people]] : [];
-      const labels =
-        opts.labelMode === 'create' ? await resolveLabelIds([row.label]) : [];
-      const payload: Record<string, unknown> = {
-        title: row.title,
-        notes: row.notes,
-        assignee,
-        project: opts.projectId,
-        kanban_board: null,
-        labels,
-        attachments: [],
-        deleted: false,
-        alarm_options: null,
-        progress: 0,
-        weight: 1,
-        responsible: null,
-        checklist: [],
-        from_chat: false,
-        from_minute: false,
-        insert_to_chat_group: false,
-      };
-      if (row.deadlineIso) payload.deadline = row.deadlineIso;
-
-      const res = await mizitoCall<unknown>('tasks.add', payload);
-      if (res === false) {
-        throw new Error('میزیتو پاسخ منفی داد (بررسی کنید پروژه و کاربران معتبر باشند).');
-      }
-      markSynced(row.taskKey);
-      result.pushed++;
-    } catch (err) {
-      result.failed.push({
-        title: row.title,
-        error: err instanceof Error ? err.message : 'خطای نامشخص',
-      });
+/** جستجوی عمیق برای شناسه محتوا در پاسخ آپلود */
+function extractContentId(media: unknown): string {
+  const wanted = ['contentId', 'content_id', '_id', 'id', 'jwt', 'token'];
+  const seen: string[] = [];
+  const walk = (node: unknown, depth: number, path: string) => {
+    if (depth > 4 || node == null) return;
+    if (typeof node === 'string' || typeof node === 'number') {
+      const last = path.split('.').pop() || '';
+      if (wanted.includes(last)) seen.push(`${wanted.indexOf(last)}:${String(node)}`);
+      return;
     }
-    // فاصله ملایم تا سرور میزیتو محدود نکند
-    await new Promise((r) => setTimeout(r, 120));
-  }
+    if (Array.isArray(node)) {
+      node.forEach((v, i) => walk(v, depth + 1, `${path}[${i}]`));
+      return;
+    }
+    if (typeof node === 'object') {
+      for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+        if (k === 'access_token') continue; // توکن نشست در این JWT ها هست
+        walk(v, depth + 1, path ? `${path}.${k}` : k);
+      }
+    }
+  };
+  walk(media, 0, '');
+  seen.sort();
+  const hit = seen[0]?.split(':').slice(1).join(':');
+  if (!hit) throw new Error('شناسه فایل در پاسخ آپلود پیدا نشد (ساختار پاسخ عوض شده است).');
+  return hit;
+}
 
-  opts.onProgress?.(total, total, '');
-  return result;
+export interface MizitoUploadResult {
+  contentId: string;
+  raw: unknown;
+}
+
+export async function uploadMizitoWorkbook(rows: MizitoRow[], fileName: string): Promise<MizitoUploadResult> {
+  const token = loadMizitoToken();
+  if (!token) throw new Error('توکن میزیتو وارد نشده است.');
+  const blob = toWorkbookBlob(rows);
+  const form = new FormData();
+  form.append('sendAsFile', 'true');
+  form.append('upload', blob, fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`);
+  const res = await fetch('/api/mizito/upload', {
+    method: 'POST',
+    headers: { 'x-mizito-token': token },
+    body: form,
+  });
+  const text = await res.text();
+  let media: unknown = null;
+  try {
+    media = text ? JSON.parse(text) : null;
+  } catch {
+    throw new Error(`پاسخ غیرمنتظره آپلود (HTTP ${res.status})`);
+  }
+  if (!res.ok) {
+    throw new Error(
+      res.status === 401
+        ? 'توکن میزیتو منقضی شده است.'
+        : `آپلود فایل در میزیتو ناموفق بود (HTTP ${res.status})`
+    );
+  }
+  return { contentId: extractContentId(media), raw: media };
+}
+
+export type MizitoImportType = 'excel' | 'csv' | 'trello';
+
+export interface MizitoBulkImportOptions {
+  contentId: string;
+  importType?: MizitoImportType;
+  projectTitle: string;
+  memberAssign?: Record<string, string>;
+  labelAssign?: Record<string, string>;
+  fieldIndexes?: Record<string, number> | number[];
+  kanbanDoneListTitle?: string;
+}
+
+export interface MizitoBulkImportResult {
+  prepared: unknown;
+  imported: unknown;
+}
+
+/** مرحله ۲ ویزارد: نمایش ردیف‌های تشخیص‌داده‌شده */
+export async function mizitoPrepareImport(
+  contentId: string,
+  importType: MizitoImportType = 'excel'
+): Promise<unknown> {
+  return mizitoCall<unknown>('projects.importPrepare', { contentId, importType });
+}
+
+/** مرحله ۳ ویزارد: ایجاد یکجا پروژه با همه وظایف */
+export async function mizitoBulkImport(
+  opts: MizitoBulkImportOptions
+): Promise<MizitoBulkImportResult> {
+  if (!opts.projectTitle.trim()) throw new Error('عنوان پروژه مقصد را وارد کنید.');
+  const prepared = await mizitoCall<unknown>('projects.importPrepare', {
+    contentId: opts.contentId,
+    importType: opts.importType || 'excel',
+  });
+  const imported = await mizitoCall<unknown>('projects.import', {
+    contentId: opts.contentId,
+    importType: opts.importType || 'excel',
+    projectTitle: opts.projectTitle.trim(),
+    memberAssign: opts.memberAssign || {},
+    labelAssign: opts.labelAssign || {},
+    fieldIndexes: opts.fieldIndexes || [],
+    kanbanDoneListTitle: opts.kanbanDoneListTitle || '',
+  });
+  return { prepared, imported };
+}
+
+/** خلاصه قابل‌فهم از پاسخ importPrepare برای نمایش در UI */
+export function describePrepared(prepared: unknown): { rows: number; errors: number; hint: string } {
+  const json = JSON.stringify(prepared) || '';
+  const rowCount = (prepared as { count?: number; rows?: unknown[]; total?: number } | null) || {};
+  const rows =
+    rowCount.count ||
+    rowCount.total ||
+    (Array.isArray(rowCount.rows) ? rowCount.rows.length : 0) ||
+    (json.match(/"title"/g) || []).length;
+  const errors = (json.match(/error/gi) || []).length;
+  return {
+    rows: Number(rows) || 0,
+    errors: Number(errors) || 0,
+    hint: rows ? `${toFaNumSafe(Number(rows))} ردیف قابل انتقال` : 'پیش‌نمایش برگشت؛ ساختار را بررسی کنید',
+  };
+}
+
+function toFaNumSafe(n: number) {
+  return String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
 }
 
 /* ------------------------------------------------------------------ */

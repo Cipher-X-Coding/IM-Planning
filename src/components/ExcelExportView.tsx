@@ -4,7 +4,7 @@ import { ArrowLeftRight, Download, FileSpreadsheet, Search, X } from 'lucide-rea
 import { Project } from '../types';
 import { CATEGORIES } from '../data/categories';
 import { addDays, formatJalaliSlash, toFaNum } from '../utils/date';
-import { buildMizitoRows, downloadMizitoCsv } from '../utils/mizito';
+import { buildMizitoRows, downloadMizitoCsv, projectImportKey } from '../utils/mizito';
 import { MizitoSyncPanel } from './MizitoSyncPanel';
 
 interface ExcelExportViewProps {
@@ -80,11 +80,17 @@ export const ExcelExportView: React.FC<ExcelExportViewProps> = ({
     );
   }, [rows, search]);
 
-  const mizitoRows = useMemo(() => {
+  const mizitoGroups = useMemo(() => {
     const list =
       selectedProjectId === 'all' ? projects : projects.filter((p) => p.id === selectedProjectId);
-    return list.flatMap((p) => buildMizitoRows(p));
+    return list.map((p) => ({
+      name: p.name,
+      key: projectImportKey(p),
+      rows: buildMizitoRows(p),
+    }));
   }, [projects, selectedProjectId]);
+
+  const mizitoRows = useMemo(() => mizitoGroups.flatMap((g) => g.rows), [mizitoGroups]);
 
   const exportBaseName =
     selectedProjectId === 'all'
@@ -168,7 +174,7 @@ export const ExcelExportView: React.FC<ExcelExportViewProps> = ({
         </div>
       </div>
 
-      <MizitoSyncPanel rows={mizitoRows} fileName={exportBaseName} />
+      <MizitoSyncPanel groups={mizitoGroups} />
 
       {/* Tasks List */}
       <div className="bg-slate-900/55 backdrop-blur-2xl border border-white/10 rounded-3xl overflow-hidden">
