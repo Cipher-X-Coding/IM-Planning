@@ -40,6 +40,7 @@ import {
   MizitoUser,
   projectImportKey,
   recordImport,
+  splitAssignees,
   resetMizitoConnection,
   saveMizitoToken,
   saveMizitoUserMap,
@@ -51,7 +52,7 @@ import {
 import { toFaNum } from '../utils/date';
 
 export interface MizitoGroup {
-  /** نام پروژه در مسترپلن -> عنوان پروژه/ابست در میزیتو */
+  /** نام پروژه در مسترپلن -> عنوان پروژه در میزیتو */
   name: string;
   /** کلید پروژه برای سابقه ایمپورت */
   key: string;
@@ -82,7 +83,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
   const [importType, setImportType] = useState<MizitoImportType>('excel');
   const [kanbanDoneList, setKanbanDoneList] = useState('انجام شده');
   const [labelAssignRaw, setLabelAssignRaw] = useState('{}');
-  const [fieldIndexesRaw, setFieldIndexesRaw] = useState('[]');
+  const [fieldIndexesRaw, setFieldIndexesRaw] = useState('[0, 1, 2, 3, 4, 5]');
   const [step, setStep] = useState<Step>('idle');
   const [error, setError] = useState('');
   const [proxyOk, setProxyOk] = useState<boolean | null>(null);
@@ -95,7 +96,9 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
   }, [open]);
 
   const people = useMemo(
-    () => Array.from(new Set(rows.map((r) => r.people).filter(Boolean))).sort(),
+    () =>
+      Array.from(new Set(rows.flatMap((r) => splitAssignees(r.people))))
+        .sort(),
     [rows]
   );
   const labels = useMemo(() => Array.from(new Set(rows.map((r) => r.label))), [rows]);
@@ -138,6 +141,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
       fieldIndexes,
       importType,
       kanbanDoneListTitle: kanbanDoneList,
+      labels,
     });
     navigator.clipboard?.writeText(script);
     onMessage?.('اسکریپت ایمپورت کپی شد؛ در کنسولِ تب میزیتو Paste کنید.', 'ok');
@@ -334,8 +338,9 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                 وارد تب Console شوید.
               </li>
               <li>۳. اسکریپت کپی‌شده را Paste و Enter بزنید؛ یک دکمه روی صفحه ظاهر می‌شود.</li>
-              <li>۴. روی «انتخاب فایل اکسل» بزنید و همان فایل دانلودی را انتخاب کنید؛ سپس دکمه سبز ساخت پروژه را بزنید.</li>
-              <li>۵. خروجی هر مرحله (آپلود / پیش‌نمایش / ساخت پروژه) در همین کنسول چاپ می‌شود؛ اگر خطا دیدید، متن آن را بفرستید.</li>
+              <li>۴. روی «انتخاب فایل اکسل» بزنید و همان فایل دانلودی را انتخاب کنید.</li>
+              <li>۵. یک جدول «تعیین اعضا» (و «تعیین برچسب‌ها» در صورت وجود) ظاهر می‌شود؛ هر نقش/برچسب را به عضو/برچسب میزیتو وصل کنید — تطبیق تقریبی خودکار از قبل انتخاب شده را فقط مرور کنید.</li>
+              <li>۶. دکمهٔ سبز «ساخت پروژه و وظایف» را بزنید؛ خروجی هر مرحله در کنسول چاپ می‌شود (اگر خطا دیدید، متن آن را بفرستید).</li>
             </ol>
             <p className="text-[10px] text-slate-500 leading-relaxed">
               نگاشت «افراد» داخل خود اسکریپت انجام می‌شود: اول نگاشت‌های دستی همین صفحه، بعد تطبیق تقریبیِ نام‌ها با
@@ -468,7 +473,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-xs font-semibold text-slate-300">
-                      تعیین اعضا ({toFaNum(people.length)} نفر)
+                      تعیین اعضا ({toFaNum(people.length)} نقش/نام)
                     </label>
                     <button
                       type="button"
@@ -483,6 +488,11 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                       تشخیص خودکار
                     </button>
                   </div>
+                  <p className="text-[10px] text-amber-200/80 leading-relaxed">
+                    این‌ها نقش/نام‌های داخل ستون «افراد» هستند (نه لزوماً نام واقعی عضو میزیتو). هر نقش را یک‌بار به
+                    عضو درست وصل کنید؛ انتخاب‌ها ذخیره می‌شوند و دفعه‌های بعد خودشان اعمال می‌شوند. اگر نقشی وصل نشود،
+                    وظیفه‌هایش بدون مسئول ساخته می‌شوند.
+                  </p>
                   <div className="rounded-2xl border border-white/10 bg-white/[0.03] divide-y divide-white/[0.06] max-h-44 overflow-y-auto">
                     {people.map((p) => (
                       <div key={p} className="px-3.5 py-2 flex items-center justify-between gap-3">
@@ -512,7 +522,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
               {/* project title */}
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  عنوان پروژه در میزیتو (عنوان ابست)
+                  عنوان پروژه در میزیتو
                 </label>
                 <input
                   type="text"
@@ -613,7 +623,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                        fieldIndexes (اختیاری، خالی بگذارید) — ترتیب ستون‌ها: عنوان، توضیحات، برچسب، افراد، زمان، ابست
+                        fieldIndexes (اگر خالی بماند همهٔ ستون‌ها ۰ تا ۵ ارسال می‌شود) — ترتیب ستون‌ها: عنوان، توضیحات، برچسب، افراد، زمان، لیست
                       </label>
                       <textarea
                         value={fieldIndexesRaw}

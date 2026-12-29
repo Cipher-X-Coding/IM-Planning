@@ -25,7 +25,7 @@ export const MIZITO_COLUMNS = [
   'برچسب ها',
   'افراد',
   'زمان وظیفه',
-  'عنوان ابست',
+  'عنوان لیست',
 ] as const;
 
 export type MizitoColumn = (typeof MIZITO_COLUMNS)[number];
@@ -48,6 +48,7 @@ export interface MizitoUser {
   _id: string;
   first_name?: string;
   last_name?: string;
+  deleted?: boolean;
 }
 
 export interface MizitoProjectRef {
@@ -349,6 +350,18 @@ export function jalaliTextToIso(jalali: string): string | null {
   }
 }
 
+/**
+ * مقدار سلول «افراد» را به توکن‌های نقش/نام جدا می‌کند.
+ * چون در مسترپلن یک وظیفه معمولاً چند نقش دارد («تحلیلگر، گرافیست» / «فیلمبردار، دستیار فیلمبردار، سناریونویس»)،
+ * میزیتو هم موقع «تعیین اعضا» هر توکن را جدا می‌بیند؛ کلید نگاشت‌ها باید همان توکن‌ها باشند.
+ */
+export function splitAssignees(raw: string): string[] {
+  return String(raw || '')
+    .split(/[،,;؛|/\-–]+|\s+و\s+/g)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 /** کلید سابقه ایمپورت برای یک پروژه (با تغییر تاریخ شروع یا تعداد وظایف عوض می‌شود) */
 export function projectImportKey(project: Project): string {
   return `${project.id}:${project.startDate}:${project.tasks.length}`;
@@ -400,7 +413,7 @@ function toWorkbookBlob(rows: MizitoRow[], sheetTitle = 'وظایف میزیتو
     'برچسب ها': r.label,
     'افراد': r.people || '',
     'زمان وظیفه': r.jalaliDate,
-    'عنوان ابست': r.objectTitle,
+    'عنوان لیست': r.objectTitle,
   }));
   const ws = XLSX.utils.json_to_sheet(data);
   ws['!views'] = [{ rightToLeft: true }];
@@ -544,9 +557,10 @@ export async function mizitoBulkImport(
     contentId: opts.contentId,
     importType: opts.importType || 'excel',
     projectTitle: opts.projectTitle.trim(),
-    memberAssign: opts.memberAssign || {},
-    labelAssign: opts.labelAssign || {},
-    fieldIndexes: opts.fieldIndexes || [],
+    memberAssign: JSON.stringify(opts.memberAssign || {}),
+    labelAssign: JSON.stringify(opts.labelAssign || {}),
+    fieldIndexes:
+      opts.fieldIndexes && (opts.fieldIndexes as unknown[]).length ? opts.fieldIndexes : [0, 1, 2, 3, 4, 5],
     kanbanDoneListTitle: opts.kanbanDoneListTitle || '',
   });
   return { prepared, imported };
@@ -613,6 +627,7 @@ export function autoMapAssignees(
     const target = norm(person);
     if (!target) continue;
     const hit = users.find((u) => {
+      if (u.deleted) return false; // اعضای حذف‌شده از فضای کار را نگاشت نکن
       const full = norm(`${u.first_name || ''} ${u.last_name || ''}`);
       return full === target || full.includes(target) || target.includes(full);
     });
@@ -647,6 +662,8 @@ export interface MizitoConsoleImportOptions {
   projectTitle: string;
   /** نام‌های distinct مسئولین موجود در ستون «افراد» */
   people: string[];
+  /** نام‌های distinct برچسب‌های موجود در ستون «برچسب ها» */
+  labels?: string[];
   /** نگاشت دستی (نام -> شناسه کاربر میزیتو)؛ مقادیر خالی نادیده گرفته می‌شود */
   memberAssign?: Record<string, string>;
   labelAssign?: Record<string, string>;
@@ -676,7 +693,9 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
     people: opts.people,
     memberAssign: manualAssign,
     labelAssign: opts.labelAssign || {},
-    fieldIndexes: opts.fieldIndexes ?? [],
+    labels: opts.labels || [],
+    fieldIndexes:
+      opts.fieldIndexes && (opts.fieldIndexes as unknown[]).length ? opts.fieldIndexes : [0, 1, 2, 3, 4, 5],
     kanbanDoneListTitle: opts.kanbanDoneListTitle || '',
   };
   const json = JSON.stringify(embedded).replace(/</g, '\\u003c');
@@ -753,52 +772,115 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
     return { status: r.status, json: j, text: t };
   };
 
-  var mapMembers = async function () {
-    var mapped = {};
-    var manual = OPT.memberAssign || {};
-    Object.keys(manual).forEach(function (k) { if (manual[k]) mapped[k] = manual[k]; });
-    var missing = (OPT.people || []).filter(function (p) { return p && !mapped[p]; });
-    if (!missing.length) return mapped;
-    say('دریافت فهرست اعضای فضای کار از میزیتو...');
+  var splitTokens = function (raw) {
+    return String(raw || '')
+      .split(/[،,;؛|/\\u2013-]+|\\s+و\\s+/g)
+      .map(function (t) { return String(t || '').trim(); })
+      .filter(Boolean);
+  };
+
+  var normalizeText = function (s) {
+    s = String(s || '');
+    s = s.replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/ة/g, 'ه').replace(/ۀ/g, 'ه');
+    s = s.replace(/[\u0640\u200c\u200f\u2060\ufeff]/g, '').replace(/[\u064b-\u065f\u0670]/g, '');
+    return s.toLowerCase().replace(/\\s+/g, ' ').trim();
+  };
+
+  var fetchAllUsers = async function () {
     var resp = await api('workspace/getUsers', {});
-    console.log('workspace/getUsers ->', resp.status, resp.text);
+    console.log('[ایمپورت مسترپلن] workspace/getUsers ->', resp.status, resp.text);
     var d = resp.json, users = [];
     if (Array.isArray(d)) users = d;
     else if (d && Array.isArray(d.users)) users = d.users;
     else if (d && Array.isArray(d.data)) users = d.data;
     else if (d && d.data && Array.isArray(d.data.users)) users = d.data.users;
     else if (d && d.workspace && Array.isArray(d.workspace.users)) users = d.workspace.users;
-    if (!users.length) {
-      fail('فهرست اعضا از میزیتو برنگشت؛ اعضا بدون نگاشت ارسال می‌شوند.', String(resp.text).slice(0, 300));
-      return mapped;
-    }
-    var score = function (person, u) {
-      var full = normalize((u.first_name || '') + ' ' + (u.last_name || ''));
-      var t = normalize(person);
-      if (!full || !t) return 0;
-      if (full === t) return 100;
-      if (full.indexOf(t) >= 0 || t.indexOf(full) >= 0) return 70;
-      var pt = t.split(' ').filter(Boolean), ut = full.split(' ').filter(Boolean);
-      var common = pt.filter(function (x) { return ut.indexOf(x) >= 0; }).length;
-      if (common && common >= Math.ceil(Math.min(pt.length, ut.length) / 2)) return 30 + common * 10;
-      return 0;
-    };
-    missing.forEach(function (p) {
-      var best = null, bestScore = 0;
-      users.forEach(function (u) { var s = score(p, u); if (s > bestScore) { bestScore = s; best = u; } });
-      if (best && bestScore >= 30) {
-        mapped[p] = best._id || best.id;
-        say('نگاشت: ' + p + '  <-  ' + ((best.first_name || '') + ' ' + (best.last_name || '')).trim());
-      } else {
-        fail('نگاشت نشد: ' + p + ' (بدون مسئول در میزیتو ساخته می‌شود)');
-      }
-    });
-    return mapped;
+    return users.filter(function (u) { return u && (u._id || u.id) && !u.deleted; });
   };
+
+  var fetchAllLabels = async function () {
+    var resp = await api('labels/getAll', { type: 'task' });
+    console.log('[ایمپورت مسترپلن] labels/getAll ->', resp.status);
+    if (!(resp.status >= 200 && resp.status < 300)) return [];
+    var labels = [], seen = {};
+    var walk = function (n, depth) {
+      if (depth > 5 || !n) return;
+      if (Array.isArray(n)) { n.forEach(function (v) { walk(v, depth + 1); }); return; }
+      if (typeof n === 'object') {
+        var id = n._id || n.id;
+        var title = n.title || n.name || n.label || n.text || n.short_name || n.shortName;
+        if (typeof id === 'string' && typeof title === 'string') {
+          var t = title.trim();
+          if (t && t.length < 80 && !seen[id]) { seen[id] = true; labels.push({ id: id, title: t }); return; }
+        }
+        Object.keys(n).forEach(function (k) { walk(n[k], depth + 1); });
+      }
+    };
+    walk(resp.json, 0);
+    return labels;
+  };
+
+  var matchItem = function (text, items, titleOf) {
+    var t = normalizeText(text);
+    if (!t) return null;
+    var best = null, bestScore = 0;
+    items.forEach(function (it) {
+      var full = normalizeText(titleOf(it));
+      if (!full) return;
+      var s = 0;
+      if (full === t) s = 100;
+      else if (full.indexOf(t) >= 0 || t.indexOf(full) >= 0) s = 70;
+      else {
+        var pt = t.split(' ').filter(Boolean), ut = full.split(' ').filter(Boolean);
+        var common = pt.filter(function (x) { return ut.indexOf(x) >= 0; }).length;
+        if (common && common >= Math.ceil(Math.min(pt.length, ut.length) / 2)) s = 30 + common * 10;
+      }
+      if (s > bestScore) { bestScore = s; best = it; }
+    });
+    return bestScore >= 30 ? best : null;
+  };
+
+  var makeSelect = function (options, autoId) {
+    var sel = document.createElement('select');
+    sel.style.cssText = 'background:#1e293b;color:#e2e8f0;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:5px 8px;font-family:Tahoma;font-size:12px;max-width:190px';
+    var o0 = document.createElement('option');
+    o0.value = ''; o0.textContent = 'هیچ‌کدام';
+    sel.appendChild(o0);
+    options.forEach(function (op) {
+      var o = document.createElement('option');
+      o.value = op.id; o.textContent = op.title;
+      if (autoId && op.id === autoId) o.selected = true;
+      sel.appendChild(o);
+    });
+    return sel;
+  };
+
+  var makeMappingTable = function (heading, names, options, autoIds) {
+    var wrap = document.createElement('div');
+    wrap.style.cssText = 'max-height:30vh;overflow-y:auto;margin-top:8px;border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:8px';
+    var h = document.createElement('div');
+    h.textContent = heading;
+    h.style.cssText = 'font-weight:bold;color:#a5b4fc;margin-bottom:4px';
+    wrap.appendChild(h);
+    var selects = {};
+    names.forEach(function (name) {
+      var row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0;border-top:1px solid rgba(255,255,255,.06)';
+      var lab = document.createElement('span');
+      lab.textContent = name; lab.title = name;
+      lab.style.cssText = 'color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px';
+      var sel = makeSelect(options, autoIds[name] || '');
+      row.appendChild(lab); row.appendChild(sel);
+      wrap.appendChild(row);
+      selects[name] = sel;
+    });
+    return { wrap: wrap, selects: selects };
+  };
+
 
   var host = document.createElement('div');
   host.dir = 'rtl';
-  host.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483647;background:#0f172a;color:#e2e8f0;border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:14px 16px;font-family:Tahoma,sans-serif;font-size:12px;max-width:360px;box-shadow:0 16px 48px rgba(0,0,0,.55);line-height:2';
+  host.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483647;background:#0f172a;color:#e2e8f0;border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:14px 16px;font-family:Tahoma,sans-serif;font-size:12px;max-width:430px;max-height:92vh;overflow-y:auto;box-shadow:0 16px 48px rgba(0,0,0,.55);line-height:2';
   var title = document.createElement('div');
   title.textContent = 'ایمپورت مسترپلن به میزیتو';
   title.style.cssText = 'font-weight:bold;font-size:13px;margin-bottom:4px;color:#a5b4fc';
@@ -879,24 +961,68 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
   say('importPrepare موفق با importType = ' + (workingImportType || '(بدون importType)'));
   console.log('[ایمپورت مسترپلن] پاسخ پیش‌نمایش:', prep.json || prep.text);
 
-  var memberAssign = await mapMembers();
-  console.log('[ایمپورت مسترپلن] memberAssign نهایی:', memberAssign);
+  var users = await fetchAllUsers();
+  var userOptions = users.map(function (u) {
+    return {
+      id: u._id || u.id,
+      title: ((u.first_name || '') + ' ' + (u.last_name || '')).trim() || u.phone || u.username || String(u._id || u.id),
+    };
+  });
+  var manualMap = OPT.memberAssign || {};
+  var filePeople = [];
+  (OPT.people || []).forEach(function (p) { splitTokens(p).forEach(function (t) { if (filePeople.indexOf(t) < 0) filePeople.push(t); }); });
+  var autoPeople = {};
+  filePeople.forEach(function (p) {
+    if (manualMap[p]) { autoPeople[p] = manualMap[p]; return; }
+    var hit = matchItem(p, userOptions, function (u) { return u.title; });
+    if (hit) autoPeople[p] = hit.id;
+  });
+  var mizitoLabels = await fetchAllLabels();
+  var fileLabels = [];
+  (OPT.labels || []).forEach(function (l) { var t = String(l || '').trim(); if (t && fileLabels.indexOf(t) < 0) fileLabels.push(t); });
+  var autoLabels = {};
+  fileLabels.forEach(function (l) {
+    var hit = matchItem(l, mizitoLabels, function (x) { return x.title; });
+    if (hit) autoLabels[l] = hit.id;
+  });
 
-  status.textContent = '۴) فایل معتبر است.\\nپروژه «' + OPT.projectTitle + '» ساخته شود؟';
+  var peopleUI = makeMappingTable('تعیین اعضا (نقش ← عضو)', filePeople, userOptions, autoPeople);
+  host.appendChild(peopleUI.wrap);
+  var labelsUI = null;
+  if (fileLabels.length && mizitoLabels.length) {
+    labelsUI = makeMappingTable('تعیین برچسب‌ها', fileLabels, mizitoLabels, autoLabels);
+    host.appendChild(labelsUI.wrap);
+  } else if (fileLabels.length) {
+    say('برچسب‌های میزیتو دریافت نشد؛ وظیفه‌ها بدون برچسب می‌روند (یا بعداً دستی تنظیم کنید).');
+  }
+
+  status.textContent = '۴) اعضا/برچسب‌ها را تطبیق دهید، بعد پروژه را بسازید.';
   confirmBtn.style.display = 'inline-block';
 
   await new Promise(function (resolve) { confirmBtn.onclick = function () { resolve(true); }; });
+
+  var memberAssign = {};
+  Object.keys(peopleUI.selects).forEach(function (k) { var v = peopleUI.selects[k].value; if (v) memberAssign[k] = v; });
+  var labelAssign = {};
+  if (labelsUI) Object.keys(labelsUI.selects).forEach(function (k) { var v = labelsUI.selects[k].value; if (v) labelAssign[k] = v; });
+  console.log('[ایمپورت مسترپلن] memberAssign نهایی:', memberAssign);
+  console.log('[ایمپورت مسترپلن] labelAssign نهایی:', labelAssign);
+
 
   confirmBtn.style.display = 'none';
   cancelBtn.style.display = 'none';
   confirmBtn.disabled = true;
   status.textContent = '۵) ساخت پروژه و وظایف...';
+  var fieldIndexes =
+    !OPT.fieldIndexes || (Array.isArray(OPT.fieldIndexes) && OPT.fieldIndexes.length === 0)
+      ? [0, 1, 2, 3, 4, 5]
+      : OPT.fieldIndexes;
   var importBody = {
     contentId: contentId,
     projectTitle: OPT.projectTitle,
-    memberAssign: memberAssign,
-    labelAssign: OPT.labelAssign,
-    fieldIndexes: OPT.fieldIndexes,
+    memberAssign: JSON.stringify(memberAssign),
+    labelAssign: JSON.stringify(labelAssign),
+    fieldIndexes: fieldIndexes,
     kanbanDoneListTitle: OPT.kanbanDoneListTitle,
   };
   if (workingImportType) importBody.importType = workingImportType;
