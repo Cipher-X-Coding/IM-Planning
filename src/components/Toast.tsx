@@ -5,6 +5,8 @@ export interface ToastItem {
   id: number;
   message: string;
   type?: 'success' | 'error' | 'info';
+  /** دکمهٔ اکشن داخل توست (مثلاً «بازگردانی») */
+  action?: { label: string; onClick: () => void };
 }
 
 interface ToastProps {
@@ -27,9 +29,10 @@ const ToastPill: React.FC<{ toast: ToastItem; onDismiss: (id: number) => void }>
   onDismiss,
 }) => {
   useEffect(() => {
-    const timer = setTimeout(() => onDismiss(toast.id), 3200);
+    const ttl = toast.action ? 6500 : 3200;
+    const timer = setTimeout(() => onDismiss(toast.id), ttl);
     return () => clearTimeout(timer);
-  }, [toast.id, onDismiss]);
+  }, [toast.id, toast.action, onDismiss]);
 
   const icon =
     toast.type === 'error' ? (
@@ -47,6 +50,19 @@ const ToastPill: React.FC<{ toast: ToastItem; onDismiss: (id: number) => void }>
     >
       {icon}
       <span>{toast.message}</span>
+      {toast.action && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            toast.action!.onClick();
+            onDismiss(toast.id);
+          }}
+          className="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-black text-indigo-200 bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 transition-all"
+        >
+          {toast.action.label}
+        </button>
+      )}
     </div>
   );
 };
