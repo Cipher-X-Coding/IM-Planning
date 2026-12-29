@@ -48,6 +48,7 @@ export interface MizitoUser {
   _id: string;
   first_name?: string;
   last_name?: string;
+  deleted?: boolean;
 }
 
 export interface MizitoProjectRef {
@@ -625,6 +626,7 @@ export function autoMapAssignees(
     const target = norm(person);
     if (!target) continue;
     const hit = users.find((u) => {
+      if (u.deleted) return false; // اعضای حذف‌شده از فضای کار را نگاشت نکن
       const full = norm(`${u.first_name || ''} ${u.last_name || ''}`);
       return full === target || full.includes(target) || target.includes(full);
     });
@@ -804,7 +806,11 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
     };
     missing.forEach(function (p) {
       var best = null, bestScore = 0;
-      users.forEach(function (u) { var s = score(p, u); if (s > bestScore) { bestScore = s; best = u; } });
+      users.forEach(function (u) {
+        if (u && u.deleted) return; // اعضای حذف‌شده را نگاشت نکن
+        var s = score(p, u);
+        if (s > bestScore) { bestScore = s; best = u; }
+      });
       if (best && bestScore >= 30) {
         mapped[p] = best._id || best.id;
         say('نگاشت: ' + p + '  <-  ' + ((best.first_name || '') + ' ' + (best.last_name || '')).trim());
