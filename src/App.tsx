@@ -143,22 +143,37 @@ export function App() {
         }
       }
 
-      // ۲. دریافت اعضای فعال اخیر از getUpdates برای همین گروه
-      const updRes = await fetch(`https://api.telegram.org/bot${token}/getUpdates`);
+      // ۲. دریافت اعضای فعال اخیر از getUpdates (همه تاپیک‌های همان گروه)
+      const updRes = await fetch(`https://api.telegram.org/bot${token}/getUpdates?limit=100`);
       const updData = await updRes.json();
+      const addUser = (u: any) => {
+        if (!u || u.is_bot) return;
+        const name =
+          [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username || String(u.id);
+        if (!membersMap.has(String(u.id))) {
+          membersMap.set(String(u.id), {
+            id: String(u.id),
+            name,
+            username: u.username ? `@${u.username}` : undefined,
+          });
+        }
+      };
+
       if (updData.ok && Array.isArray(updData.result)) {
         for (const upd of updData.result) {
-          const msg = upd.message || upd.edited_message;
-          if (!msg || !msg.from || msg.from.is_bot) continue;
-          if (String(msg.chat?.id) !== chatId) continue;
-          const u = msg.from;
-          const name = [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username || String(u.id);
-          if (!membersMap.has(String(u.id))) {
-            membersMap.set(String(u.id), {
-              id: String(u.id),
-              name,
-              username: u.username ? `@${u.username}` : undefined,
-            });
+          const msg = upd.message || upd.edited_message || upd.channel_post;
+          if (msg && String(msg.chat?.id) === chatId) {
+            addUser(msg.from);
+            addUser(msg.reply_to_message?.from);
+            if (Array.isArray(msg.new_chat_members)) {
+              msg.new_chat_members.forEach(addUser);
+            }
+          }
+          if (upd.callback_query && String(upd.callback_query.message?.chat?.id) === chatId) {
+            addUser(upd.callback_query.from);
+          }
+          if (upd.message_reaction && String(upd.message_reaction.chat?.id) === chatId) {
+            addUser(upd.message_reaction.user);
           }
         }
       }
@@ -166,7 +181,11 @@ export function App() {
       const list = Array.from(membersMap.values());
       setTgMembers(list);
       if (list.length === 0) {
-        showToast('عضوی یافت نشد (ربات باید عضو گروه باشد).', 'error');
+        const errHint = !adminData.ok && adminData.description ? ` (${adminData.description})` : '';
+        showToast(
+          `عضوی یافت نشد${errHint}. مطمئن شوید ربات عضو گروه است و اخیراً پیامی در گروه ارسال شده.`,
+          'error'
+        );
       } else {
         showToast(`${toFaNum(list.length)} عضو/ادمین گروه دریافت شد.`);
       }
