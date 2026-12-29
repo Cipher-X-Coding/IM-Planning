@@ -401,6 +401,14 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                         />
                       </div>
                     </div>
+                    <p className="text-[10px] text-slate-500 leading-relaxed">
+                      فقط «نوع انتقال» و «آدرس API» را لازم است تنظیم کنید.{' '}
+                      <span className="text-slate-400">
+                        labelAssign و fieldIndexes را خالی بگذارید
+                      </span>{' '}
+                      ({'{}'} و {'[]'})؛ میزیتو خودش ستون‌ها را طبق فایل نمونه و برچسب‌ها را با همان نام
+                      می‌سازد. این دو را فقط وقتی پر کنید که پیش‌نمایش، ستون‌ها را اشتباه تشخیص داده باشد.
+                    </p>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                         آدرس API میزیتو
@@ -428,7 +436,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                        تعیین برچسب‌ها — labelAssign (JSON) — برچسب‌ها: {labels.join('، ')}
+                        تعیین برچسب‌ها — labelAssign (اختیاری، خالی بگذارید) برچسب‌ها: {labels.join('، ')}
                       </label>
                       <textarea
                         value={labelAssignRaw}
@@ -440,7 +448,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                        fieldIndexes (JSON) — ترتیب ستون‌ها: عنوان، توضیحات، برچسب، افراد، زمان، ابست
+                        fieldIndexes (اختیاری، خالی بگذارید) — ترتیب ستون‌ها: عنوان، توضیحات، برچسب، افراد، زمان، ابست
                       </label>
                       <textarea
                         value={fieldIndexesRaw}
