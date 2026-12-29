@@ -413,15 +413,45 @@ function toWorkbookBlob(rows: MizitoRow[], sheetTitle = 'وظایف میزیتو
   });
 }
 
-/** جستجوی عمیق برای شناسه محتوا در پاسخ آپلود */
+const JWT_SHAPE = /^eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{3,}$/;
+
+/** آیا این رشته یک JWT با payload حاوی `content` است؟ (همان چیزی که ویزارد «ایمپورت» به عنوان contentId می‌خواهد) */
+function jwtHasContentKey(s: string): boolean {
+  try {
+    const part = s.split('.')[1];
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const json = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
+    const obj = JSON.parse(json) as Record<string, unknown>;
+    return Boolean(obj && typeof obj === 'object' && 'content' in obj);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * جستجوی عمیق برای شناسه فایل (contentId) در پاسخ آپلود.
+ * مزیتو «شناسه محتوا» را به صورت JWT می‌خواهد (payload آن حاوی `content` است —
+ * همان چیزی که ویزارد در درخواست importPrepare می‌فرستد)، نه _id شیء رسانه.
+ * اولویت: JWT با کلید content ← JWT هایی که کلیدشان jwt/token/contentId است ←
+ * در نهایت کلیدهای قدیمی (_id و id و …) به عنوان fallback.
+ */
 function extractContentId(media: unknown): string {
+  const keyPriority = ['contentId', 'content_id', 'jwt', 'token'];
   const wanted = ['contentId', 'content_id', '_id', 'id', 'jwt', 'token'];
+  const candidates: string[] = [];
   const seen: string[] = [];
   const walk = (node: unknown, depth: number, path: string) => {
-    if (depth > 4 || node == null) return;
+    if (depth > 5 || node == null) return;
+    const last = (path.split('.').pop() || '').replace(/\[\d+\]$/, '');
     if (typeof node === 'string' || typeof node === 'number') {
-      const last = path.split('.').pop() || '';
-      if (wanted.includes(last)) seen.push(`${wanted.indexOf(last)}:${String(node)}`);
+      const s = String(node).trim();
+      if (JWT_SHAPE.test(s)) {
+        const keyIdx = keyPriority.indexOf(last);
+        const prio = (jwtHasContentKey(s) ? 0 : 10) + (keyIdx === -1 ? 5 : keyIdx);
+        candidates.push(`${prio}:${s}`);
+        return;
+      }
+      if (wanted.includes(last)) seen.push(`${wanted.indexOf(last)}:${s}`);
       return;
     }
     if (Array.isArray(node)) {
@@ -436,6 +466,9 @@ function extractContentId(media: unknown): string {
     }
   };
   walk(media, 0, '');
+  candidates.sort((a, b) => Number(a.split(':')[0]) - Number(b.split(':')[0]));
+  const jwtHit = candidates[0]?.split(':').slice(1).join(':');
+  if (jwtHit) return jwtHit;
   seen.sort();
   const hit = seen[0]?.split(':').slice(1).join(':');
   if (!hit) throw new Error('شناسه فایل در پاسخ آپلود پیدا نشد (ساختار پاسخ عوض شده است).');
@@ -667,14 +700,30 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
   };
 
   var extractContentId = function (media) {
+    var JWT_SHAPE = /^eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{3,}$/;
+    var jwtHasContent = function (s) {
+      try {
+        var b64 = s.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        var obj = JSON.parse(atob(b64));
+        return !!(obj && typeof obj === 'object' && Object.prototype.hasOwnProperty.call(obj, 'content'));
+      } catch (e) { return false; }
+    };
+    var keyPriority = ['contentId', 'content_id', 'jwt', 'token'];
     var wanted = ['contentId', 'content_id', '_id', 'id', 'jwt', 'token'];
-    var seen = [];
+    var candidates = [], seen = [];
     var walk = function (n, d, p) {
-      if (d > 4 || n === null || n === undefined) return;
+      if (d > 5 || n === null || n === undefined) return;
+      var last = String(p).split('.').pop() || '';
+      last = last.replace(/\[\d+\]$/, '');
       if (typeof n === 'string' || typeof n === 'number') {
-        var last = String(p).split('.').pop() || '';
-        var idx = wanted.indexOf(last);
-        if (idx >= 0) seen.push(idx + ':' + String(n));
+        var s = String(n).trim();
+        if (JWT_SHAPE.test(s)) {
+          var ki = keyPriority.indexOf(last);
+          candidates.push(((jwtHasContent(s) ? 0 : 10) + (ki === -1 ? 5 : ki)) + ':' + s);
+          return;
+        }
+        if (wanted.indexOf(last) >= 0) seen.push(wanted.indexOf(last) + ':' + s);
         return;
       }
       if (Array.isArray(n)) { n.forEach(function (v, i) { walk(v, d + 1, p + '[' + i + ']'); }); return; }
@@ -686,6 +735,8 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
       }
     };
     walk(media, 0, '');
+    candidates.sort(function (a, b) { return Number(a.split(':')[0]) - Number(b.split(':')[0]); });
+    if (candidates.length) return candidates[0].split(':').slice(1).join(':');
     seen.sort();
     return seen.length ? seen[0].split(':').slice(1).join(':') : null;
   };
