@@ -1,0 +1,39 @@
+# پیکربندی بستهٔ ویندوز «مسترپلن» (electron-builder)
+appId: ir.masterplan.app
+productName: مسترپلن
+copyright: Copyright © MasterPlan
+asar: true
+directories:
+  output: release
+files:
+  - electron/**
+  - package.json
+extraResources:
+  - from: dist
+    to: dist
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  icon: build/icon.ico
+nsis:
+  oneClick: false
+  artifactName: MasterPlan-Setup-${version}.${ext}
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: مسترپلن
+  runAfterFinish: true
+portable:
+  artifactName: MasterPlan-Portable-${version}.exe
+publish:
+  provider: github
+  owner: Cipher-X-Coding
+  repo: IM-Planning
