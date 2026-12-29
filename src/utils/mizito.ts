@@ -807,15 +807,26 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
   say('contentId = ' + contentId);
 
   status.textContent = '۳) پیش‌نمایش ردیف‌ها (importPrepare)...';
-  var prep = await api('projects/importPrepare', { contentId: contentId, importType: OPT.importType });
-  say('projects/importPrepare -> HTTP ' + prep.status);
-  console.log('[ایمپورت مسترپلن] پاسخ پیش‌نمایش:', prep.json || prep.text);
-  if (!(prep.status >= 200 && prep.status < 300)) {
-    status.textContent = 'پیش‌نمایش رد شد (HTTP ' + prep.status + ')\\nمتن پاسخ در کنسول است.';
+  var importTypeCandidates = [OPT.importType, 'excel', 'xlsx', 'xls', 'csv', 'EXCEL', '__omit__']
+    .filter(function (v, i, a) { return a.indexOf(v) === i; });
+  var prep = null, workingImportType = OPT.importType;
+  for (var ci = 0; ci < importTypeCandidates.length; ci++) {
+    var it = importTypeCandidates[ci];
+    var probeBody = it === '__omit__' ? { contentId: contentId } : { contentId: contentId, importType: it };
+    var attempt = await api('projects/importPrepare', probeBody);
+    console.log('[ایمپورت مسترپلن] importPrepare', JSON.stringify(probeBody), '-> HTTP', attempt.status, String(attempt.text).slice(0, 300));
+    prep = attempt;
+    if (attempt.status >= 200 && attempt.status < 300) { workingImportType = it === '__omit__' ? '' : it; break; }
+  }
+  if (!prep || !(prep.status >= 200 && prep.status < 300)) {
+    status.textContent = 'پیش‌نمایش رد شد (HTTP ' + (prep && prep.status) + ')\\nهمه حالت‌های importType تست شد؛ متن کنسول را بفرستید.';
     status.style.color = '#fda4af';
-    fail('importPrepare ناموفق', String(prep.text).slice(0, 500));
+    fail('importPrepare ناموفق (همه حالت‌ها)', String(prep && prep.text).slice(0, 500));
+    say('اگر همه ۴۰۰ بودند: در تب میزیتو «انتقال اطلاعات از فایل اکسل» را باز کنید، F12 → Network، تا مرحله پیش‌نمایش بروید (بدون زدن دکمه نهایی)، درخواست importPrepare / import را کپی کنید (Copy as cURL) و برای ما بفرستید.');
     return;
   }
+  say('importPrepare موفق با importType = ' + (workingImportType || '(بدون importType)'));
+  console.log('[ایمپورت مسترپلن] پاسخ پیش‌نمایش:', prep.json || prep.text);
 
   var memberAssign = await mapMembers();
   console.log('[ایمپورت مسترپلن] memberAssign نهایی:', memberAssign);
@@ -829,15 +840,16 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
   cancelBtn.style.display = 'none';
   confirmBtn.disabled = true;
   status.textContent = '۵) ساخت پروژه و وظایف...';
-  var imp = await api('projects/import', {
+  var importBody = {
     contentId: contentId,
-    importType: OPT.importType,
     projectTitle: OPT.projectTitle,
     memberAssign: memberAssign,
     labelAssign: OPT.labelAssign,
     fieldIndexes: OPT.fieldIndexes,
     kanbanDoneListTitle: OPT.kanbanDoneListTitle,
-  });
+  };
+  if (workingImportType) importBody.importType = workingImportType;
+  var imp = await api('projects/import', importBody);
   say('projects/import -> HTTP ' + imp.status);
   console.log('[ایمپورت مسترپلن] پاسخ ایمپورت:', imp.json || imp.text);
   var ok = imp.status >= 200 && imp.status < 300 && imp.json !== false;
