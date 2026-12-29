@@ -5,6 +5,7 @@ import {
   CloudUpload,
   Download,
   FileSpreadsheet,
+  Stethoscope,
   Link2,
   Loader2,
   RefreshCw,
@@ -21,6 +22,9 @@ import {
   fetchMizitoUsers,
   loadMizitoHost,
   loadMizitoToken,
+  MIZITO_CONSOLE_SCRIPT,
+  MizitoProbeReport,
+  probeMizitoConnection,
   loadMizitoUserMap,
   MIZITO_HOSTS,
   saveMizitoHost,
@@ -78,6 +82,8 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
   const [error, setError] = useState('');
   const [proxyOk, setProxyOk] = useState<boolean | null>(null);
   const [apiHost, setApiHost] = useState(() => loadMizitoHost());
+  const [probe, setProbe] = useState<MizitoProbeReport | null>(null);
+  const [probing, setProbing] = useState(false);
 
   useEffect(() => {
     if (open) probeMizitoProxy().then(setProxyOk);
@@ -276,6 +282,73 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                 )}
                 <span>تست اتصال</span>
               </button>
+              <button
+                type="button"
+                disabled={!token.trim() || probing}
+                onClick={async () => {
+                  setProbing(true);
+                  setError('');
+                  try {
+                    setProbe(await probeMizitoConnection(token));
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'خطا');
+                  } finally {
+                    setProbing(false);
+                  }
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold text-slate-200 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl disabled:opacity-40"
+              >
+                {probing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Stethoscope className="w-3.5 h-3.5" />}
+                تشخیص خودکار اتصال
+              </button>
+
+              {probe && (
+                <div className="rounded-2xl border border-white/10 bg-black/30 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className={probe.workingUrl ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
+                      {probe.workingUrl ? `کار می‌کند: ${probe.workingUrl}` : 'هیچ‌کدام JSON برنگرداند'}
+                    </span>
+                    <span className="text-slate-500" dir="ltr">
+                      token: {probe.tokenLength} chars · {probe.tokenStart}
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    {probe.results.map((r) => (
+                      <div
+                        key={r.label}
+                        className="flex items-start gap-2 text-[10px] leading-relaxed border-t border-white/5 pt-1"
+                      >
+                        <span
+                          className={`shrink-0 font-mono ${
+                            r.json && r.status === 200
+                              ? 'text-emerald-300'
+                              : r.status === 400
+                              ? 'text-amber-300'
+                              : 'text-rose-300'
+                          }`}
+                        >
+                          {r.status || '—'}
+                        </span>
+                        <span className="text-slate-300 shrink-0">{r.label}</span>
+                        <span className="text-slate-500 break-all" dir="ltr">
+                          {r.preview}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(MIZITO_CONSOLE_SCRIPT);
+                      onMessage?.('اسکریپت تست کپی شد؛ در کنسول میزیتو Paste کنید.', 'ok');
+                    }}
+                    className="text-[11px] font-bold text-indigo-300 hover:text-indigo-200 underline underline-offset-2"
+                  >
+                    کپی اسکریپت تست در کنسول میزیتو
+                  </button>
+                </div>
+              )}
+
               {identity && (
                 <button
                   type="button"

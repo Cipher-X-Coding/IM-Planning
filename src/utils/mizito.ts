@@ -219,6 +219,52 @@ function describeHttpError(res: Response, text: string): string {
   return `خطای غیرمنتظره (HTTP ${res.status})${text ? ` — ${text.slice(0, 160)}` : ''}`;
 }
 
+export interface MizitoProbeCase {
+  label: string;
+  status: number;
+  type: string;
+  json: boolean;
+  preview: string;
+}
+
+export interface MizitoProbeReport {
+  tokenLength: number;
+  tokenStart: string;
+  workingUrl: string | null;
+  results: MizitoProbeCase[];
+}
+
+/** چند آدرس/هدر را با هم می‌زند تا معلوم شود کدام برای این حساب کار می‌کند */
+export async function probeMizitoConnection(rawToken: string): Promise<MizitoProbeReport> {
+  const res = await fetch('/api/mizito/probe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: cleanToken(rawToken) }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!data || !data.ok) {
+    throw new Error(data?.error || 'تشخیص اتصال ناموفق بود (سرور dev را ری‌استارت کنید).');
+  }
+  return data as MizitoProbeReport;
+}
+
+/** اسکریپتی که در کنسولِ تبِ لاگین‌شده میزیتو اجرا می‌شود */
+export const MIZITO_CONSOLE_SCRIPT = `(async () => {
+  for (const host of ['https://app.mizito.ir', 'https://office.mizito.ir']) {
+    try {
+      const r = await fetch(host + '/api/workspace/userId', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-token': localStorage.token },
+        body: '{}',
+      });
+      const t = await r.text();
+      console.log(host, '->', r.status, t.slice(0, 160));
+    } catch (e) {
+      console.log(host, '-> error', e.message);
+    }
+  }
+})();`;
+
 /** بررسی می‌کند که پروکسی میزیتو در همین سرور dev بارگذاری شده باشد */
 export async function probeMizitoProxy(): Promise<boolean> {
   try {

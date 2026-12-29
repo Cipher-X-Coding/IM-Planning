@@ -217,6 +217,89 @@ function systemUpdaterPlugin(): Plugin {
         return /^https:\/\//.test(v) ? v : `https://${v}`
       }
 
+      // تشخیص: کدام آدرس/هدر برای این حساب کار می‌کند
+      server.middlewares.use('/api/mizito/probe', async (req, res) => {
+        if (req.method !== 'POST') return json(res, 405, { ok: false, error: 'Method not allowed' })
+        try {
+          const body = JSON.parse((await readBody(req)) || '{}')
+          const token = cleanToken(body.token)
+          if (!token) return json(res, 400, { ok: false, error: 'missing token' })
+          const CHROME_UA =
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+          const attempts = [
+            {
+              label: 'GET app.mizito.ir/ (کنترل: بدون توکن)',
+              url: 'https://app.mizito.ir/',
+              init: { method: 'GET' } as RequestInit,
+            },
+            {
+              label: 'POST app.mizito.ir حداقل هدر',
+              url: 'https://app.mizito.ir/api/workspace/userId',
+              init: { method: 'POST', headers: mizitoHeaders(token, 'application/json'), body: '{}' } as RequestInit,
+            },
+            {
+              label: 'POST app.mizito.ir + User-Agent کروم',
+              url: 'https://app.mizito.ir/api/workspace/userId',
+              init: {
+                method: 'POST',
+                headers: { ...mizitoHeaders(token, 'application/json'), 'user-agent': CHROME_UA },
+                body: '{}',
+              } as RequestInit,
+            },
+            {
+              label: 'POST office.mizito.ir حداقل هدر',
+              url: 'https://office.mizito.ir/api/workspace/userId',
+              init: { method: 'POST', headers: mizitoHeaders(token, 'application/json'), body: '{}' } as RequestInit,
+            },
+            {
+              label: 'POST office.mizito.ir + User-Agent کروم',
+              url: 'https://office.mizito.ir/api/workspace/userId',
+              init: {
+                method: 'POST',
+                headers: { ...mizitoHeaders(token, 'application/json'), 'user-agent': CHROME_UA },
+                body: '{}',
+              } as RequestInit,
+            },
+          ]
+          const results = []
+          for (const a of attempts) {
+            try {
+              const r = await fetch(a.url, a.init)
+              const t = await r.text()
+              const isJson = t.trim().startsWith('{')
+              results.push({
+                label: a.label,
+                status: r.status,
+                type: r.headers.get('content-type') || '',
+                json: isJson,
+                preview: isJson ? t.slice(0, 160) : t.replace(/\s+/g, ' ').slice(0, 120),
+              })
+            } catch (err) {
+              results.push({
+                label: a.label,
+                status: 0,
+                type: 'network-error',
+                json: false,
+                preview: err instanceof Error ? err.message : String(err),
+              })
+            }
+          }
+          const working = results.find((r) => r.json && r.status === 200)
+          return json(res, 200, {
+            ok: true,
+            tokenLength: token.length,
+            tokenStart: `${token.slice(0, 6)}…${token.slice(-4)}`,
+            workingUrl: working ? working.label : null,
+            results,
+          })
+        } catch (err) {
+          return json(res, 500, {
+            ok: false,
+            error: err instanceof Error ? err.message : 'خطا در تشخیص',
+          })
+        }
+      })
+
       server.middlewares.use('/api/mizito/upload', async (req, res) => {
         if (req.method !== 'POST') return json(res, 405, { ok: false, error: 'Method not allowed' })
         const token = cleanToken(req.headers['x-mizito-token'])
