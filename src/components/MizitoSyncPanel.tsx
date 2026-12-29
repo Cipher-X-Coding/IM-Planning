@@ -40,6 +40,7 @@ import {
   MizitoUser,
   projectImportKey,
   recordImport,
+  splitAssignees,
   resetMizitoConnection,
   saveMizitoToken,
   saveMizitoUserMap,
@@ -51,7 +52,7 @@ import {
 import { toFaNum } from '../utils/date';
 
 export interface MizitoGroup {
-  /** نام پروژه در مسترپلن -> عنوان پروژه/ابست در میزیتو */
+  /** نام پروژه در مسترپلن -> عنوان پروژه در میزیتو */
   name: string;
   /** کلید پروژه برای سابقه ایمپورت */
   key: string;
@@ -95,7 +96,9 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
   }, [open]);
 
   const people = useMemo(
-    () => Array.from(new Set(rows.map((r) => r.people).filter(Boolean))).sort(),
+    () =>
+      Array.from(new Set(rows.flatMap((r) => splitAssignees(r.people))))
+        .sort(),
     [rows]
   );
   const labels = useMemo(() => Array.from(new Set(rows.map((r) => r.label))), [rows]);
@@ -468,7 +471,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-xs font-semibold text-slate-300">
-                      تعیین اعضا ({toFaNum(people.length)} نفر)
+                      تعیین اعضا ({toFaNum(people.length)} نقش/نام)
                     </label>
                     <button
                       type="button"
@@ -483,6 +486,11 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                       تشخیص خودکار
                     </button>
                   </div>
+                  <p className="text-[10px] text-amber-200/80 leading-relaxed">
+                    این‌ها نقش/نام‌های داخل ستون «افراد» هستند (نه لزوماً نام واقعی عضو میزیتو). هر نقش را یک‌بار به
+                    عضو درست وصل کنید؛ انتخاب‌ها ذخیره می‌شوند و دفعه‌های بعد خودشان اعمال می‌شوند. اگر نقشی وصل نشود،
+                    وظیفه‌هایش بدون مسئول ساخته می‌شوند.
+                  </p>
                   <div className="rounded-2xl border border-white/10 bg-white/[0.03] divide-y divide-white/[0.06] max-h-44 overflow-y-auto">
                     {people.map((p) => (
                       <div key={p} className="px-3.5 py-2 flex items-center justify-between gap-3">
@@ -512,7 +520,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
               {/* project title */}
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  عنوان پروژه در میزیتو (عنوان ابست)
+                  عنوان پروژه در میزیتو
                 </label>
                 <input
                   type="text"
@@ -613,7 +621,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                        fieldIndexes (اختیاری، خالی بگذارید) — ترتیب ستون‌ها: عنوان، توضیحات، برچسب، افراد، زمان، ابست
+                        fieldIndexes (اختیاری، خالی بگذارید) — ترتیب ستون‌ها: عنوان، توضیحات، برچسب، افراد، زمان، لیست
                       </label>
                       <textarea
                         value={fieldIndexesRaw}

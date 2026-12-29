@@ -25,7 +25,7 @@ export const MIZITO_COLUMNS = [
   'برچسب ها',
   'افراد',
   'زمان وظیفه',
-  'عنوان ابست',
+  'عنوان لیست',
 ] as const;
 
 export type MizitoColumn = (typeof MIZITO_COLUMNS)[number];
@@ -349,6 +349,18 @@ export function jalaliTextToIso(jalali: string): string | null {
   }
 }
 
+/**
+ * مقدار سلول «افراد» را به توکن‌های نقش/نام جدا می‌کند.
+ * چون در مسترپلن یک وظیفه معمولاً چند نقش دارد («تحلیلگر، گرافیست» / «فیلمبردار، دستیار فیلمبردار، سناریونویس»)،
+ * میزیتو هم موقع «تعیین اعضا» هر توکن را جدا می‌بیند؛ کلید نگاشت‌ها باید همان توکن‌ها باشند.
+ */
+export function splitAssignees(raw: string): string[] {
+  return String(raw || '')
+    .split(/[،,;؛|/\-–]+|\s+و\s+/g)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 /** کلید سابقه ایمپورت برای یک پروژه (با تغییر تاریخ شروع یا تعداد وظایف عوض می‌شود) */
 export function projectImportKey(project: Project): string {
   return `${project.id}:${project.startDate}:${project.tasks.length}`;
@@ -400,7 +412,7 @@ function toWorkbookBlob(rows: MizitoRow[], sheetTitle = 'وظایف میزیتو
     'برچسب ها': r.label,
     'افراد': r.people || '',
     'زمان وظیفه': r.jalaliDate,
-    'عنوان ابست': r.objectTitle,
+    'عنوان لیست': r.objectTitle,
   }));
   const ws = XLSX.utils.json_to_sheet(data);
   ws['!views'] = [{ rightToLeft: true }];
@@ -757,7 +769,14 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
     var mapped = {};
     var manual = OPT.memberAssign || {};
     Object.keys(manual).forEach(function (k) { if (manual[k]) mapped[k] = manual[k]; });
-    var missing = (OPT.people || []).filter(function (p) { return p && !mapped[p]; });
+    var tokens = [];
+    (OPT.people || []).forEach(function (p) {
+      String(p).split(/[،,;؛|/\\-\u2013]+|\s+و\s+/g).forEach(function (t) {
+        t = String(t || '').trim();
+        if (t && tokens.indexOf(t) < 0) tokens.push(t);
+      });
+    });
+    var missing = tokens.filter(function (p) { return !mapped[p]; });
     if (!missing.length) return mapped;
     say('دریافت فهرست اعضای فضای کار از میزیتو...');
     var resp = await api('workspace/getUsers', {});
