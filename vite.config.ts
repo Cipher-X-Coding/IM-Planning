@@ -37,6 +37,23 @@ function json(res: ServerResponseLike, status: number, payload: unknown) {
   res.end(JSON.stringify(payload))
 }
 
+/** اگر میزیتو JSON برنگرداند (صفحه خطا/405)، بدنه خام را داخل JSON بپیچید تا UI نشان دهد */
+function asJson(status: number, contentType: string, text: string, url?: string) {
+  const trimmed = (text || '').trim()
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) return text
+  const looksHtml = /<\s*(html|!doctype|body)/i.test(trimmed)
+  return JSON.stringify({
+    ok: false,
+    upstreamStatus: status,
+    upstreamType: contentType,
+    upstreamUrl: url || '',
+    error: looksHtml
+      ? 'میزیتو به‌جای JSON یک صفحه HTML داد (معمولاً یعنی مسیر یا نشست نامعتبر است).'
+      : 'پاسخ غیرJSON از میزیتو.',
+    body: trimmed.slice(0, 400),
+  })
+}
+
 interface ServerResponseLike {
   statusCode: number
   setHeader(name: string, value: string): void
@@ -170,6 +187,26 @@ function systemUpdaterPlugin(): Plugin {
       })
 
       /* ---------------- پروکسی میزیتو ---------------- */
+      // برای اینکه UI بتواند بفهمد سرور dev فعلی این پروکسی را دارد یا نه
+      server.middlewares.use('/api/mizito/ping', (_req, res) => {
+        json(res, 200, {
+          ok: true,
+          mizitoProxy: true,
+          node: process.version,
+          time: new Date().toISOString(),
+        })
+      })
+
+      const mizitoHeaders = (token: string, contentType: string) => ({
+        'content-type': contentType,
+        accept: 'application/json, text/plain, */*',
+        'x-token': token,
+        origin: 'https://office.mizito.ir',
+        referer: 'https://office.mizito.ir/',
+        'user-agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
+      })
+
       server.middlewares.use('/api/mizito/upload', async (req, res) => {
         if (req.method !== 'POST') return json(res, 405, { ok: false, error: 'Method not allowed' })
         const token = String(req.headers['x-mizito-token'] || '')
@@ -180,16 +217,13 @@ function systemUpdaterPlugin(): Plugin {
           const raw = Buffer.concat(chunks)
           const upstream = await fetch('https://app.mizito.ir/api/content/upload', {
             method: 'POST',
-            headers: {
-              'content-type': String(req.headers['content-type'] || 'multipart/form-data'),
-              'x-token': token,
-            },
+            headers: mizitoHeaders(token, String(req.headers['content-type'] || 'multipart/form-data')),
             body: raw,
           })
           const text = await upstream.text()
           res.statusCode = upstream.status
           res.setHeader('Content-Type', 'application/json; charset=utf-8')
-          res.end(text)
+          res.end(asJson(upstream.status, upstream.headers.get('content-type') || '', text))
         } catch (err) {
           json(res, 502, {
             ok: false,
@@ -208,15 +242,16 @@ function systemUpdaterPlugin(): Plugin {
             return json(res, 400, { ok: false, error: 'invalid method name' })
           }
           if (!token) return json(res, 400, { ok: false, error: 'missing token' })
-          const upstream = await fetch(`https://app.mizito.ir/api/${method}`, {
+          const url = `https://app.mizito.ir/api/${method.replace('.', '/')}`
+          const upstream = await fetch(url, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-token': token },
+            headers: mizitoHeaders(token, 'application/json'),
             body: JSON.stringify(body.payload ?? {}),
           })
           const text = await upstream.text()
           res.statusCode = upstream.status
           res.setHeader('Content-Type', 'application/json; charset=utf-8')
-          res.end(text)
+          res.end(asJson(upstream.status, upstream.headers.get('content-type') || '', text, url))
         } catch (err) {
           json(res, 502, {
             ok: false,

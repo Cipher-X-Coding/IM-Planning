@@ -155,32 +155,79 @@ export function resetMizitoConnection() {
 /* لایه شبکه (پروکسی لوکال)                                             */
 /* ------------------------------------------------------------------ */
 
+/** پاسخ خطا را به پیام قابل‌فهم تبدیل می‌کند */
+function describeHttpError(res: Response, text: string): string {
+  let parsed: { error?: string; body?: string; upstreamStatus?: number; upstreamUrl?: string } | null =
+    null;
+  try {
+    parsed = text ? JSON.parse(text) : null;
+  } catch {
+    parsed = null;
+  }
+  if (res.status === 404 || res.status === 405) {
+    return [
+      `مسیر آپدیت/پروکسی روی سرور فعال نیست (HTTP ${res.status}).`,
+      'سرور dev که الان بالا است قدیمی است: آن را کامل ببندید (Ctrl+C) و دوباره «npm run dev» را اجرا کنید.',
+      parsed?.body ? `متن پاسخ: ${String(parsed.body).slice(0, 160)}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
+  if (res.status === 502) {
+    return [
+      'ارتباط این کامپیوتر با میزیتو برقرار نشد.',
+      'اینترنت، فیلترشکن/پراکسی یا آنتی‌ویروس را بررسی کنید (سرور dev باید بتواند به app.mizito.ir وصل شود).',
+      parsed?.error ? `جزئیات: ${parsed.error}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
+  if (res.status === 401) {
+    return 'توکن میزیتو منقضی یا نامعتبر است؛ از office.mizito.ir دوباره copy(localStorage.token) را بگیرید.';
+  }
+  if (parsed?.error) {
+    return `${parsed.error}${parsed.upstreamStatus ? ` (HTTP ${parsed.upstreamStatus})` : ''}${
+      parsed.body ? ` — ${String(parsed.body).slice(0, 160)}` : ''
+    }`;
+  }
+  return `خطای غیرمنتظره (HTTP ${res.status})${text ? ` — ${text.slice(0, 160)}` : ''}`;
+}
+
+/** بررسی می‌کند که پروکسی میزیتو در همین سرور dev بارگذاری شده باشد */
+export async function probeMizitoProxy(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/mizito/ping');
+    if (!res.ok) return false;
+    const data = await res.json();
+    return Boolean(data?.mizitoProxy);
+  } catch {
+    return false;
+  }
+}
+
 async function mizitoCall<T = unknown>(
   method: string,
   payload: Record<string, unknown> = {}
 ): Promise<T> {
   const token = loadMizitoToken();
   if (!token) throw new Error('توکن میزیتو وارد نشده است.');
+  if (!(await probeMizitoProxy())) {
+    throw new Error(
+      'پروکسی میزیتو روی این سرور فعال نیست. برنامه را با «npm run dev» اجرا کنید (نه build/preview) و بعد از آپدیت، یک بار سرور را ری‌استارت کنید.'
+    );
+  }
   const res = await fetch('/api/mizito/call', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token, method, payload }),
   });
   const text = await res.text();
-  let data: unknown = null;
+  if (!res.ok) throw new Error(describeHttpError(res, text));
   try {
-    data = text ? JSON.parse(text) : null;
+    return (text ? JSON.parse(text) : null) as T;
   } catch {
-    throw new Error(`پاسخ غیرمنتظره از میزیتو (HTTP ${res.status})`);
+    throw new Error(`پاسخ غیرJSON از میزیتو (HTTP ${res.status}) — ${text.slice(0, 160)}`);
   }
-  if (!res.ok) {
-    throw new Error(
-      res.status === 401
-        ? 'توکن منقضی شده است؛ دوباره از میزیتو توکن بگیرید.'
-        : `خطای میزیتو (HTTP ${res.status})`
-    );
-  }
-  return data as T;
 }
 
 export interface MizitoIdentity {
@@ -331,6 +378,9 @@ export interface MizitoUploadResult {
 export async function uploadMizitoWorkbook(rows: MizitoRow[], fileName: string): Promise<MizitoUploadResult> {
   const token = loadMizitoToken();
   if (!token) throw new Error('توکن میزیتو وارد نشده است.');
+  if (!(await probeMizitoProxy())) {
+    throw new Error('پروکسی میزیتو فعال نیست؛ سرور dev را ری‌استارت کنید.');
+  }
   const blob = toWorkbookBlob(rows);
   const form = new FormData();
   form.append('sendAsFile', 'true');
@@ -345,15 +395,9 @@ export async function uploadMizitoWorkbook(rows: MizitoRow[], fileName: string):
   try {
     media = text ? JSON.parse(text) : null;
   } catch {
-    throw new Error(`پاسخ غیرمنتظره آپلود (HTTP ${res.status})`);
+    throw new Error(`پاسخ غیرJSON از آپلود (HTTP ${res.status}) — ${text.slice(0, 160)}`);
   }
-  if (!res.ok) {
-    throw new Error(
-      res.status === 401
-        ? 'توکن میزیتو منقضی شده است.'
-        : `آپلود فایل در میزیتو ناموفق بود (HTTP ${res.status})`
-    );
-  }
+  if (!res.ok) throw new Error(describeHttpError(res, text));
   return { contentId: extractContentId(media), raw: media };
 }
 
