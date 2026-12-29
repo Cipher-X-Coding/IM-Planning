@@ -19,8 +19,11 @@ import {
   describePrepared,
   downloadMizitoCsv,
   fetchMizitoUsers,
+  loadMizitoHost,
   loadMizitoToken,
   loadMizitoUserMap,
+  MIZITO_HOSTS,
+  saveMizitoHost,
   probeMizitoProxy,
   MizitoIdentity,
   MizitoImportType,
@@ -74,6 +77,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
   const [step, setStep] = useState<Step>('idle');
   const [error, setError] = useState('');
   const [proxyOk, setProxyOk] = useState<boolean | null>(null);
+  const [apiHost, setApiHost] = useState(() => loadMizitoHost());
 
   useEffect(() => {
     if (open) probeMizitoProxy().then(setProxyOk);
@@ -396,6 +400,31 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                           className="w-full px-3 py-1.5 text-[11px] border rounded-lg focus:outline-none focus:ring-1"
                         />
                       </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                        آدرس API میزیتو
+                      </label>
+                      <select
+                        value={apiHost}
+                        onChange={(e) => {
+                          setApiHost(e.target.value);
+                          saveMizitoHost(e.target.value);
+                          setContentIds([]);
+                          setPrepared(null);
+                        }}
+                        className="w-full px-3 py-1.5 text-[11px] font-mono border rounded-lg focus:outline-none focus:ring-1"
+                        dir="ltr"
+                      >
+                        {MIZITO_HOSTS.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="mt-1 text-[10px] text-slate-500 leading-relaxed" dir="ltr">
+                        {'curl -X POST ' + apiHost + '/api/workspace/userId -H "content-type: application/json" -H "x-token: <TOKEN>" -d "{}"'}
+                      </p>
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-300 mb-1">
