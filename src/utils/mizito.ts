@@ -559,7 +559,8 @@ export async function mizitoBulkImport(
     projectTitle: opts.projectTitle.trim(),
     memberAssign: opts.memberAssign || {},
     labelAssign: opts.labelAssign || {},
-    fieldIndexes: opts.fieldIndexes || [],
+    fieldIndexes:
+      opts.fieldIndexes && (opts.fieldIndexes as unknown[]).length ? opts.fieldIndexes : [0, 1, 2, 3, 4, 5],
     kanbanDoneListTitle: opts.kanbanDoneListTitle || '',
   });
   return { prepared, imported };
@@ -690,7 +691,8 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
     people: opts.people,
     memberAssign: manualAssign,
     labelAssign: opts.labelAssign || {},
-    fieldIndexes: opts.fieldIndexes ?? [],
+    fieldIndexes:
+      opts.fieldIndexes && (opts.fieldIndexes as unknown[]).length ? opts.fieldIndexes : [0, 1, 2, 3, 4, 5],
     kanbanDoneListTitle: opts.kanbanDoneListTitle || '',
   };
   const json = JSON.stringify(embedded).replace(/</g, '\\u003c');
@@ -916,12 +918,16 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
   cancelBtn.style.display = 'none';
   confirmBtn.disabled = true;
   status.textContent = '۵) ساخت پروژه و وظایف...';
+  var fieldIndexes =
+    !OPT.fieldIndexes || (Array.isArray(OPT.fieldIndexes) && OPT.fieldIndexes.length === 0)
+      ? [0, 1, 2, 3, 4, 5]
+      : OPT.fieldIndexes;
   var importBody = {
     contentId: contentId,
     projectTitle: OPT.projectTitle,
     memberAssign: memberAssign,
     labelAssign: OPT.labelAssign,
-    fieldIndexes: OPT.fieldIndexes,
+    fieldIndexes: fieldIndexes,
     kanbanDoneListTitle: OPT.kanbanDoneListTitle,
   };
   if (workingImportType) importBody.importType = workingImportType;

@@ -83,7 +83,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
   const [importType, setImportType] = useState<MizitoImportType>('excel');
   const [kanbanDoneList, setKanbanDoneList] = useState('انجام شده');
   const [labelAssignRaw, setLabelAssignRaw] = useState('{}');
-  const [fieldIndexesRaw, setFieldIndexesRaw] = useState('[]');
+  const [fieldIndexesRaw, setFieldIndexesRaw] = useState('[0, 1, 2, 3, 4, 5]');
   const [step, setStep] = useState<Step>('idle');
   const [error, setError] = useState('');
   const [proxyOk, setProxyOk] = useState<boolean | null>(null);
@@ -621,7 +621,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                        fieldIndexes (اختیاری، خالی بگذارید) — ترتیب ستون‌ها: عنوان، توضیحات، برچسب، افراد، زمان، لیست
+                        fieldIndexes (اگر خالی بماند همهٔ ستون‌ها ۰ تا ۵ ارسال می‌شود) — ترتیب ستون‌ها: عنوان، توضیحات، برچسب، افراد، زمان، لیست
                       </label>
                       <textarea
                         value={fieldIndexesRaw}
