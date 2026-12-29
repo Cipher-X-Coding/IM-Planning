@@ -1,11 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import * as XLSX from 'xlsx';
-import { ArrowLeftRight, Download, FileSpreadsheet, Search, X } from 'lucide-react';
+import { ArrowLeftRight, ListChecks, Search, X } from 'lucide-react';
 import { Project } from '../types';
 import { CATEGORIES } from '../data/categories';
 import { addDays, formatJalaliSlash, toFaNum } from '../utils/date';
-import { buildMizitoRows, downloadMizitoCsv, projectImportKey } from '../utils/mizito';
-import { MizitoSyncPanel } from './MizitoSyncPanel';
 
 interface ExcelExportViewProps {
   projects: Project[];
@@ -80,117 +77,47 @@ export const ExcelExportView: React.FC<ExcelExportViewProps> = ({
     );
   }, [rows, search]);
 
-  const mizitoGroups = useMemo(() => {
-    const list =
-      selectedProjectId === 'all' ? projects : projects.filter((p) => p.id === selectedProjectId);
-    return list.map((p) => ({
-      name: p.name,
-      key: projectImportKey(p),
-      rows: buildMizitoRows(p),
-    }));
-  }, [projects, selectedProjectId]);
-
-  const mizitoRows = useMemo(() => mizitoGroups.flatMap((g) => g.rows), [mizitoGroups]);
-
-  const exportBaseName =
-    selectedProjectId === 'all'
-      ? 'mizito-all-projects'
-      : `mizito-${
-          projects.find((p) => p.id === selectedProjectId)?.name.replace(/\s+/g, '-') || 'project'
-        }`;
-
-  const handleDownloadExcel = () => {
-    const sheetData = rows.map((r) => ({
-      عنوان: r.title,
-      'تاریخ شمسی': r.jalaliDate,
-      تگ: r.tag,
-      مسئول: r.assignee || 'تعیین نشده',
-      وضعیت: r.status,
-    }));
-
-    const ws = XLSX.utils.json_to_sheet(sheetData);
-    ws['!views'] = [{ rightToLeft: true }];
-    ws['!cols'] = [{ wch: 40 }, { wch: 15 }, { wch: 12 }, { wch: 22 }, { wch: 16 }];
-
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'وظایف میزیتو');
-
-    const projName =
-      selectedProjectId === 'all'
-        ? 'all-projects'
-        : projects.find((p) => p.id === selectedProjectId)?.name || 'project';
-    XLSX.writeFile(wb, `mizito-${projName.replace(/\s+/g, '-')}.xlsx`);
-  };
-
   return (
-    <div className="space-y-5">
-      {/* Export Bar */}
-      <div className="bg-slate-900/55 backdrop-blur-2xl border border-white/10 rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-400/25 text-emerald-400 flex items-center justify-center shrink-0">
-            <FileSpreadsheet className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-sm sm:text-base font-extrabold text-white">
-              خروجی اکسل برای میزیتو
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              ستون‌ها: عنوان، تاریخ شمسی، تگ، مسئول، وضعیت
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <select
-            value={selectedProjectId}
-            onChange={(e) => setSelectedProjectId(e.target.value)}
-            className="px-3.5 py-2 text-xs sm:text-sm border rounded-xl focus:outline-none focus:ring-2"
-          >
-            <option value="all">همه پروژه‌ها</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} (ماه {toFaNum(p.monthNumber || 1)})
-              </option>
-            ))}
-          </select>
-
-          <button
-            onClick={handleDownloadExcel}
-            disabled={rows.length === 0}
-            className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-xs sm:text-sm font-extrabold rounded-xl shadow-lg shadow-emerald-500/20 transition-all hover:-translate-y-0.5 active:scale-95"
-          >
-            <Download className="w-4 h-4" />
-            <span>دانلود اکسل (.xlsx)</span>
-          </button>
-
-          <button
-            onClick={() => downloadMizitoCsv(mizitoRows, exportBaseName)}
-            disabled={!mizitoRows.length}
-            className="flex items-center gap-2 px-4 py-2 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/25 disabled:opacity-40 text-sky-200 text-xs sm:text-sm font-bold rounded-xl transition-all active:scale-95"
-          >
-            <Download className="w-4 h-4" />
-            <span>CSV قالب میزیتو</span>
-          </button>
-        </div>
-      </div>
-
-      <MizitoSyncPanel groups={mizitoGroups} />
-
+    <div className="space-y-3">
       {/* Tasks List */}
       <div className="bg-slate-900/55 backdrop-blur-2xl border border-white/10 rounded-3xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs font-bold text-slate-200">
-            لیست وظایف ({toFaNum(filtered.length)} مورد)
-          </span>
-          <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="جستجو در وظایف..."
-              className="w-full pr-8 pl-3 py-1.5 text-xs border rounded-xl focus:outline-none focus:ring-2"
-            />
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-400/25 text-indigo-300 flex items-center justify-center shrink-0">
+              <ListChecks className="w-4 h-4" />
+            </div>
+            <div>
+              <span className="text-xs font-bold text-slate-200">
+                لیست وظایف ({toFaNum(filtered.length)} مورد)
+              </span>
+              <div className="text-[10px] text-slate-500">
+                ایمپورت/دانلود اکسل هر ماه حالا کنار همان ماه (آیکون‌ها) است
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <select
+              value={selectedProjectId}
+              onChange={(e) => setSelectedProjectId(e.target.value)}
+              className="px-3 py-1.5 text-[11px] border rounded-xl focus:outline-none focus:ring-2"
+            >
+              <option value="all">همه پروژه‌ها</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} (ماه {toFaNum(p.monthNumber || 1)})
+                </option>
+              ))}
+            </select>
+            <div className="relative w-48 sm:w-56">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="جستجو در وظایف..."
+                className="w-full pr-8 pl-3 py-1.5 text-xs border rounded-xl focus:outline-none focus:ring-2"
+              />
+            </div>
           </div>
         </div>
 

@@ -3,7 +3,7 @@
  * یک دکمه: اتصال (یک‌بار) ← تطبیق اعضا/برچسب‌ها (از پیش پر شده) ← ساخت پروژه و وظایف.
  * همهٔ مراحل داخل همین پنجره انجام می‌شود؛ هیچ چیز نیازی به کپی/Paste ندارد.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -44,7 +44,14 @@ import {
   type MizitoUser,
 } from '../utils/mizito';
 import { toFaNum } from '../utils/date';
-import type { MizitoGroup } from './MizitoSyncPanel';
+
+export interface MizitoGroup {
+  /** نام پروژه در مسترپلن -> عنوان پروژه در میزیتو */
+  name: string;
+  /** کلید پروژه برای سابقه ایمپورت */
+  key: string;
+  rows: import('../utils/mizito').MizitoRow[];
+}
 
 interface MizitoImportWizardProps {
   open: boolean;
@@ -169,6 +176,17 @@ export const MizitoImportWizard: React.FC<MizitoImportWizardProps> = ({
     }
   }, []);
 
+  // اگر توکن ذخیره شده باشد، هنگام باز شدن خودکار وصل شو
+  const connectRef = useRef<() => void>(() => {});
+  const autoTried = useRef(false);
+  useEffect(() => {
+    if (open && !identity && !autoTried.current && loadMizitoToken().trim()) {
+      autoTried.current = true;
+      connectRef.current();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   const connect = useCallback(async () => {
     setError('');
     if (!token.trim()) {
@@ -197,6 +215,8 @@ export const MizitoImportWizard: React.FC<MizitoImportWizardProps> = ({
       setConnecting(false);
     }
   }, [token, onConnected, onMessage]);
+
+  connectRef.current = connect;
 
   const startImport = useCallback(async (retryOnlyFailed = false) => {
     setError('');

@@ -4,18 +4,22 @@ import {
   CalendarPlus,
   Clapperboard,
   Download,
+  FileDown,
   FileText,
   FolderKanban,
   Image as ImageIcon,
   LineChart,
   Play,
   Plus,
+  Rocket,
   Search,
   Settings,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { PackageTemplate, Project, TaskCategory } from './types';
 import { createProjectFromPackage } from './data/defaultPackages';
 import {
@@ -30,12 +34,15 @@ import {
   savePackages,
   saveProjects,
 } from './utils/storage';
-import { CATEGORY_LIST } from './data/categories';
+import { CATEGORY_LIST, CATEGORIES } from './data/categories';
 import { addDays, formatJalaliSlash, toFaNum } from './utils/date';
 import { resolveScheduleConflicts } from './utils/scheduler';
 import { findProjectHolidayConflicts, getHolidayName, HolidayConflict, syncOnlineHolidays } from './data/iranHolidays';
 import { Header } from './components/Header';
 import { ExcelExportView } from './components/ExcelExportView';
+import { MizitoMonthModal } from './components/MizitoMonthModal';
+import { MizitoImportWizard } from './components/MizitoImportWizard';
+import { buildMizitoRows, projectImportKey } from './utils/mizito';
 import { NewProjectModal } from './components/NewProjectModal';
 import { ContentCalendarModal } from './components/ContentCalendarModal';
 import { ToastContainer, ToastItem } from './components/Toast';
@@ -86,6 +93,28 @@ export function App() {
   const [botTokenInput, setBotTokenInput] = useState(() => loadBotToken());
   const [calendarCaptionInput, setCalendarCaptionInput] = useState(() => loadCalendarCaption());
   const [deleteConfirmProject, setDeleteConfirmProject] = useState<Project | null>(null);
+
+  /** دانلود اکسل خوانا (عنوان/تاریخ/تگ/مسئول/وضعیت) — فقط همین ماه */
+  const downloadReadableExcel = (p: Project) => {
+    const sheetData = [...p.tasks]
+      .sort((a, b) => a.dayOffset - b.dayOffset)
+      .map((t) => {
+        const cat = CATEGORIES[t.category];
+        return {
+          عنوان: `${t.title} - ${p.name}`,
+          'تاریخ شمسی': formatJalaliSlash(addDays(p.startDate, t.dayOffset)),
+          تگ: cat.shortLabel,
+          مسئول: t.assignee || 'تعیین نشده',
+          وضعیت: t.done ? 'انجام شده' : 'در انتظار انجام',
+        };
+      });
+    const ws = XLSX.utils.json_to_sheet(sheetData);
+    ws['!views'] = [{ rightToLeft: true }];
+    ws['!cols'] = [{ wch: 40 }, { wch: 15 }, { wch: 12 }, { wch: 22 }, { wch: 16 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'وظایف');
+    XLSX.writeFile(wb, `mizito-${p.name.replace(/\s+/g, '-')}-ماه-${p.monthNumber || 1}.xlsx`);
+  };
   const [pendingHolidayCheck, setPendingHolidayCheck] = useState<{
     project: Project;
     conflicts: HolidayConflict[];
@@ -97,6 +126,8 @@ export function App() {
   );
 
   const [telegramProject, setTelegramProject] = useState<Project | null>(null);
+  const [mizitoModalProject, setMizitoModalProject] = useState<Project | null>(null);
+  const [mizitoWizardProject, setMizitoWizardProject] = useState<Project | null>(null);
   const [tgGroup, setTgGroup] = useState('');
   const [tgTopic, setTgTopic] = useState('');
   const [tgMention, setTgMention] = useState('');
@@ -790,6 +821,36 @@ export function App() {
                                 <button
                                   onClick={(e) => {
                                     e.stopPropagation();
+                                    setMizitoWizardProject(p);
+                                  }}
+                                  title="ایمپورت این ماه به میزیتو (یک دکمه)"
+                                  className="p-1.5 rounded-lg text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20 transition-colors"
+                                >
+                                  <Rocket className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    downloadReadableExcel(p);
+                                  }}
+                                  title="دانلود اکسل این ماه"
+                                  className="p-1.5 rounded-lg text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors"
+                                >
+                                  <FileDown className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setMizitoModalProject(p);
+                                  }}
+                                  title="تنظیمات میزیتو این ماه (مسئولین و برچسب‌ها)"
+                                  className="p-1.5 rounded-lg text-violet-300 bg-violet-500/10 hover:bg-violet-500/20 transition-colors"
+                                >
+                                  <Users className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
                                     setCalendarProject(p);
                                   }}
                                   title="تقویم محتوایی (PNG)"
@@ -1084,6 +1145,33 @@ export function App() {
             </div>
           </div>
         </div>
+      )}
+
+      <MizitoMonthModal
+        project={mizitoModalProject}
+        onClose={() => setMizitoModalProject(null)}
+        onImport={(p) => {
+          setMizitoModalProject(null);
+          setMizitoWizardProject(p);
+        }}
+      />
+
+      {mizitoWizardProject && (
+        <MizitoImportWizard
+          open={true}
+          onClose={() => setMizitoWizardProject(null)}
+          groups={[
+            {
+              name: `${mizitoWizardProject.name} — ماه ${toFaNum(mizitoWizardProject.monthNumber || 1)}`,
+              key: projectImportKey(mizitoWizardProject),
+              rows: buildMizitoRows(mizitoWizardProject),
+            },
+          ]}
+          identity={null}
+          mizitoUsers={[]}
+          mizitoLabels={[]}
+          onConnected={() => {}}
+        />
       )}
 
       {telegramProject && (
