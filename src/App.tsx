@@ -105,6 +105,77 @@ export function App() {
   const [tgDiscovered, setTgDiscovered] = useState<
     Array<{ chatId: string; title: string; topicId?: string }>
   >([]);
+  const [tgMembers, setTgMembers] = useState<
+    Array<{ id: string; name: string; username?: string }>
+  >([]);
+  const [tgLoadingMembers, setTgLoadingMembers] = useState(false);
+
+  const handleFetchTelegramMembers = async (targetChatId?: string) => {
+    const token = loadBotToken().trim();
+    const chatId = (targetChatId || tgGroup).trim();
+    if (!token) {
+      showToast('ابتدا توکن ربات تلگرام را در تنظیمات سیستم وارد کنید.', 'error');
+      return;
+    }
+    if (!chatId) {
+      showToast('ابتدا آیدی گروه را وارد یا لینک پیام را پیست کنید.', 'error');
+      return;
+    }
+    setTgLoadingMembers(true);
+    try {
+      const membersMap = new Map<string, { id: string; name: string; username?: string }>();
+
+      // ۱. دریافت ادمین‌های گروه
+      const adminRes = await fetch(
+        `https://api.telegram.org/bot${token}/getChatAdministrators?chat_id=${encodeURIComponent(chatId)}`
+      );
+      const adminData = await adminRes.json();
+      if (adminData.ok && Array.isArray(adminData.result)) {
+        for (const item of adminData.result) {
+          const u = item.user;
+          if (!u || u.is_bot) continue;
+          const name = [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username || String(u.id);
+          membersMap.set(String(u.id), {
+            id: String(u.id),
+            name,
+            username: u.username ? `@${u.username}` : undefined,
+          });
+        }
+      }
+
+      // ۲. دریافت اعضای فعال اخیر از getUpdates برای همین گروه
+      const updRes = await fetch(`https://api.telegram.org/bot${token}/getUpdates`);
+      const updData = await updRes.json();
+      if (updData.ok && Array.isArray(updData.result)) {
+        for (const upd of updData.result) {
+          const msg = upd.message || upd.edited_message;
+          if (!msg || !msg.from || msg.from.is_bot) continue;
+          if (String(msg.chat?.id) !== chatId) continue;
+          const u = msg.from;
+          const name = [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username || String(u.id);
+          if (!membersMap.has(String(u.id))) {
+            membersMap.set(String(u.id), {
+              id: String(u.id),
+              name,
+              username: u.username ? `@${u.username}` : undefined,
+            });
+          }
+        }
+      }
+
+      const list = Array.from(membersMap.values());
+      setTgMembers(list);
+      if (list.length === 0) {
+        showToast('عضوی یافت نشد (ربات باید عضو گروه باشد).', 'error');
+      } else {
+        showToast(`${toFaNum(list.length)} عضو/ادمین گروه دریافت شد.`);
+      }
+    } catch {
+      showToast('دریافت اعضای گروه از تلگرام ناموفق بود.', 'error');
+    } finally {
+      setTgLoadingMembers(false);
+    }
+  };
 
   const parseTelegramLink = (raw: string) => {
     setTgLink(raw);
@@ -118,6 +189,7 @@ export function App() {
     } else {
       showToast(`آیدی گروه (${chatId}) استخراج شد.`);
     }
+    handleFetchTelegramMembers(chatId);
   };
 
   const handleFetchTelegramChats = async () => {
@@ -950,9 +1022,43 @@ export function App() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  تگ / منشن در کپشن (اختیاری)
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-semibold text-slate-300">
+                    تگ / منشن در کپشن (اختیاری)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleFetchTelegramMembers()}
+                    disabled={tgLoadingMembers || !tgGroup.trim()}
+                    className="text-[11px] font-bold text-sky-400 hover:text-sky-300 disabled:opacity-40"
+                  >
+                    {tgLoadingMembers ? 'در حال دریافت...' : 'دریافت اعضا/ادمین‌های گروه'}
+                  </button>
+                </div>
+                {tgMembers.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mb-2 max-h-24 overflow-auto">
+                    {tgMembers.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          if (!m.username) {
+                            showToast(`«${m.name}» یوزرنیم تلگرام ندارد.`, 'info');
+                            return;
+                          }
+                          setTgMention((prev) => {
+                            const cur = prev.trim();
+                            if (cur.includes(m.username!)) return prev;
+                            return cur ? `${cur} ${m.username}` : m.username!;
+                          });
+                        }}
+                        className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 hover:bg-blue-600/30 border border-slate-700 hover:border-blue-500/50 text-slate-200 transition-colors"
+                      >
+                        {m.name} {m.username ? `(${m.username})` : '(بدون @)'}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <input
                   value={tgMention}
                   onChange={(e) => setTgMention(e.target.value)}
