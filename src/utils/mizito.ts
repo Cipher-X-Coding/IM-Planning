@@ -381,7 +381,7 @@ export function buildMizitoRows(project: Project): MizitoRow[] {
         taskKey,
         projectId: project.id,
         taskId: t.id,
-        title: `${t.title}`,
+        title: `${t.title} - ${project.name}`,
         notes: [t.notes, `پروژه: ${project.name}`, `مشتری: ${project.client}`]
           .filter(Boolean)
           .join('\n'),
