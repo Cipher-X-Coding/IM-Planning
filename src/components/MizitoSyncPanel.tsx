@@ -1,0 +1,496 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  CloudUpload,
+  Download,
+  FileSpreadsheet,
+  Link2,
+  Loader2,
+  RefreshCw,
+  TriangleAlert,
+  Users,
+  Wrench,
+  X,
+} from 'lucide-react';
+import {
+  autoMapAssignees,
+  clearSyncedMarks,
+  describePrepared,
+  downloadMizitoCsv,
+  fetchMizitoUsers,
+  loadMizitoToken,
+  loadMizitoUserMap,
+  MizitoIdentity,
+  MizitoImportType,
+  MizitoRow,
+  MizitoUser,
+  projectImportKey,
+  recordImport,
+  resetMizitoConnection,
+  saveMizitoToken,
+  saveMizitoUserMap,
+  testMizitoConnection,
+  mizitoPrepareImport,
+  mizitoBulkImport,
+  uploadMizitoWorkbook,
+} from '../utils/mizito';
+import { toFaNum } from '../utils/date';
+
+export interface MizitoGroup {
+  /** نام پروژه در مسترپلن -> عنوان پروژه/ابست در میزیتو */
+  name: string;
+  /** کلید پروژه برای سابقه ایمپورت */
+  key: string;
+  rows: MizitoRow[];
+}
+
+interface MizitoSyncPanelProps {
+  groups: MizitoGroup[];
+  onMessage?: (text: string, kind: 'ok' | 'error') => void;
+}
+
+type Step = 'idle' | 'connecting' | 'connected' | 'uploading' | 'importing';
+
+export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMessage }) => {
+  const rows = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
+  const single = groups.length === 1 ? groups[0].name : '';
+  const [open, setOpen] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  const [token, setToken] = useState(() => loadMizitoToken());
+  const [identity, setIdentity] = useState<MizitoIdentity | null>(null);
+  const [mizitoUsers, setMizitoUsers] = useState<MizitoUser[]>([]);
+  const [userMap, setUserMap] = useState<Record<string, string>>(() => loadMizitoUserMap());
+  const [importTitle, setImportTitle] = useState(single);
+  const [contentIds, setContentIds] = useState<{ name: string; contentId: string }[]>([]);
+  const [prepared, setPrepared] = useState<unknown>(null);
+  const [rawUpload, setRawUpload] = useState<unknown>(null);
+  const [importResult, setImportResult] = useState('');
+  const [importType, setImportType] = useState<MizitoImportType>('excel');
+  const [kanbanDoneList, setKanbanDoneList] = useState('انجام شده');
+  const [labelAssignRaw, setLabelAssignRaw] = useState('{}');
+  const [fieldIndexesRaw, setFieldIndexesRaw] = useState('[]');
+  const [step, setStep] = useState<Step>('idle');
+  const [error, setError] = useState('');
+
+  const people = useMemo(
+    () => Array.from(new Set(rows.map((r) => r.people).filter(Boolean))).sort(),
+    [rows]
+  );
+  const labels = useMemo(() => Array.from(new Set(rows.map((r) => r.label))), [rows]);
+  const importedAlready = groups.length > 0 && groups.every((g) => g.rows.length && g.rows[0].alreadySynced);
+
+  const guard = async (busy: Step, fn: () => Promise<void>) => {
+    setError('');
+    setImportResult('');
+    setStep(busy);
+    try {
+      await fn();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'خطای نامشخص');
+      onMessage?.('ارسال به میزیتو ناموفق بود.', 'error');
+    } finally {
+      setStep('connected');
+    }
+  };
+
+  const connect = () =>
+    guard('connecting', async () => {
+      if (!token.trim()) throw new Error('ابتدا توکن را وارد کنید.');
+      saveMizitoToken(token);
+      const who = await testMizitoConnection();
+      setIdentity(who);
+      setMizitoUsers(await fetchMizitoUsers());
+      onMessage?.('اتصال به میزیتو برقرار شد.', 'ok');
+    });
+
+  /** مرحله ۱ و ۲ ویزارد: آپلود فایل اکسل هر پروژه و گرفتن پیش‌نمایش */
+  const uploadAndPreview = () =>
+    guard('uploading', async () => {
+      const ids: { name: string; contentId: string }[] = [];
+      let lastRaw: unknown = null;
+      let lastPrepared: unknown = null;
+      for (const g of groups) {
+        const slug = g.name.replace(/\s+/g, '-') || 'project';
+        const up = await uploadMizitoWorkbook(g.rows, `mizito-${slug}`);
+        lastRaw = up.raw;
+        ids.push({ name: g.name, contentId: up.contentId });
+        lastPrepared = await mizitoPrepareImport(up.contentId, importType);
+      }
+      setRawUpload(lastRaw);
+      setContentIds(ids);
+      setPrepared(lastPrepared);
+      onMessage?.(
+        groups.length === 1
+          ? 'فایل در میزیتو آپلود شد؛ پیش‌نمایش آماده است.'
+          : `${toFaNum(groups.length)} فایل آپلود شد؛ پیش‌نمایش آماده است.`,
+        'ok'
+      );
+    });
+
+  /** مرحله ۳ ویزارد: ساخت یکجا پروژه و همه وظایف */
+  const runImport = () =>
+    guard('importing', async () => {
+      if (!contentIds.length) throw new Error('اول فایل را آپلود و پیش‌نمایش بگیرید.');
+      let labelAssign: Record<string, string> = {};
+      let fieldIndexes: Record<string, number> | number[] = [];
+      try {
+        labelAssign = JSON.parse(labelAssignRaw || '{}');
+      } catch {
+        throw new Error('«تعیین برچسب‌ها» باید JSON معتبر باشد.');
+      }
+      try {
+        fieldIndexes = JSON.parse(fieldIndexesRaw || '[]');
+      } catch {
+        throw new Error('«fieldIndexes» باید JSON معتبر باشد.');
+      }
+      const titles: string[] = [];
+      let lastImported: unknown = null;
+      for (let i = 0; i < contentIds.length; i++) {
+        const item = contentIds[i];
+        const group = groups[i] || groups.find((g) => g.name === item.name);
+        const title = single ? importTitle || single : item.name;
+        const res = await mizitoBulkImport({
+          contentId: item.contentId,
+          importType,
+          projectTitle: title,
+          memberAssign: userMap,
+          labelAssign,
+          fieldIndexes,
+          kanbanDoneListTitle: kanbanDoneList,
+        });
+        lastImported = res.imported;
+        titles.push(title);
+        if (group) recordImport(group.key, group.rows.length);
+      }
+      setImportResult(
+        typeof lastImported === 'boolean'
+          ? `${titles.length === 1 ? `پروژه «${titles[0]}»` : `${toFaNum(titles.length)} پروژه`} با ${toFaNum(rows.length)} وظیفه در میزیتو ساخته شد.`
+          : `پاسخ میزیتو: ${JSON.stringify(lastImported).slice(0, 220)}`
+      );
+      onMessage?.('ایمپورت گروهی انجام شد.', 'ok');
+    });
+
+  const busy = step === 'connecting' || step === 'uploading' || step === 'importing';
+  const preview = prepared ? describePrepared(prepared) : null;
+
+  return (
+    <div className="bg-slate-900/55 backdrop-blur-2xl border border-white/10 rounded-3xl overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full px-5 py-4 flex items-center justify-between gap-3 text-right hover:bg-white/[0.04] transition-colors"
+      >
+        <div className="flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-2xl bg-indigo-500/15 border border-indigo-400/25 text-indigo-300 flex items-center justify-center shrink-0">
+            <CloudUpload className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-extrabold text-white">ایمپورت گروهی در میزیتو (بخش Import)</h3>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {identity
+                ? `متصل — ${toFaNum(mizitoUsers.length)} کاربر`
+                : 'یک فایل اکسل با همه وظایف به میزیتو داده می‌شود؛ بدون ساخت تک‌تک وظایف'}
+              {importedAlready ? ' — این پروژه قبلاً ایمپورت شده' : ''}
+            </p>
+          </div>
+        </div>
+        <ChevronDown
+          className={`w-4 h-4 text-slate-400 transition-transform shrink-0 ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {open && (
+        <div className="px-5 pb-5 space-y-4 border-t border-white/10 pt-4 animate-fade-in">
+          <div className="flex items-start gap-2.5 rounded-2xl bg-amber-500/10 border border-amber-400/25 p-3 text-[11px] text-amber-200 leading-relaxed">
+            <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              این مسیر همان دکمه «انتقال اطلاعات از فایل اکسل» داخل پروژه‌های میزیتو است که از API{' '}
+              <strong>غیررسمی</strong> وب‌اپ اجرا می‌شود؛ با آپدیت میزیتو ممکن است تغییر کند و طبق شرایط
+              میزیتو، استفاده خودکار نیاز به مجوز کتبی آن‌ها دارد.
+            </span>
+          </div>
+
+          {/* Token */}
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-slate-300">توکن میزیتو (x-token)</label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="password"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                placeholder="از کنسول مرورگر: copy(localStorage.token)"
+                className="flex-1 min-w-[220px] px-3.5 py-2 text-xs font-mono border rounded-xl focus:outline-none focus:ring-2"
+                dir="ltr"
+              />
+              <button
+                type="button"
+                onClick={connect}
+                disabled={busy || !token.trim()}
+                className="flex items-center gap-2 px-4 py-2 bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-white text-xs font-extrabold rounded-xl transition-all active:scale-95"
+              >
+                {step === 'connecting' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Link2 className="w-4 h-4" />
+                )}
+                <span>تست اتصال</span>
+              </button>
+              {identity && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetMizitoConnection();
+                    setToken('');
+                    setIdentity(null);
+                    setMizitoUsers([]);
+                    setContentIds([]);
+                    setPrepared(null);
+                  }}
+                  className="flex items-center gap-1 px-3 py-2 text-[11px] font-semibold text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  قطع
+                </button>
+              )}
+            </div>
+          </div>
+
+          {identity && (
+            <>
+              {/* people mapping */}
+              {people.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-slate-300">
+                      تعیین اعضا ({toFaNum(people.length)} نفر)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = { ...userMap, ...autoMapAssignees(people, mizitoUsers) };
+                        setUserMap(next);
+                        saveMizitoUserMap(next);
+                      }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold text-indigo-200 bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/25 rounded-lg transition-all active:scale-95"
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      تشخیص خودکار
+                    </button>
+                  </div>
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.03] divide-y divide-white/[0.06] max-h-44 overflow-y-auto">
+                    {people.map((p) => (
+                      <div key={p} className="px-3.5 py-2 flex items-center justify-between gap-3">
+                        <span className="text-xs font-medium text-slate-200 truncate">{p}</span>
+                        <select
+                          value={userMap[p] || ''}
+                          onChange={(e) => {
+                            const next = { ...userMap, [p]: e.target.value };
+                            setUserMap(next);
+                            saveMizitoUserMap(next);
+                          }}
+                          className="w-44 px-2.5 py-1.5 text-[11px] border rounded-lg focus:outline-none focus:ring-1"
+                        >
+                          <option value="">هیچکدام</option>
+                          {mizitoUsers.map((u) => (
+                            <option key={u._id} value={u._id}>
+                              {(u.first_name || '') + ' ' + (u.last_name || '')}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* project title */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  عنوان پروژه در میزیتو (عنوان ابست)
+                </label>
+                <input
+                  type="text"
+                  value={importTitle}
+                  onChange={(e) => setImportTitle(e.target.value)}
+                  className="w-full px-3.5 py-2 text-xs border rounded-xl focus:outline-none focus:ring-2"
+                />
+              </div>
+
+              {/* advanced */}
+              <div className="rounded-2xl border border-white/10 bg-white/[0.02]">
+                <button
+                  type="button"
+                  onClick={() => setAdvanced((v) => !v)}
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-[11px] font-bold text-slate-300 hover:text-white"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Wrench className="w-3.5 h-3.5" />
+                    تنظیمات ویزارد (importType / برچسب‌ها / ستون‌ها)
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform ${advanced ? 'rotate-180' : ''}`}
+                  />
+                </button>
+                {advanced && (
+                  <div className="px-3.5 pb-3.5 space-y-3 animate-fade-in">
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                          نوع انتقال
+                        </label>
+                        <select
+                          value={importType}
+                          onChange={(e) => setImportType(e.target.value as MizitoImportType)}
+                          className="w-full px-3 py-1.5 text-[11px] border rounded-lg focus:outline-none focus:ring-1"
+                        >
+                          <option value="excel">فایل اکسل</option>
+                          <option value="csv">فایل CSV</option>
+                          <option value="trello">ترلو</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                          لیست وظایف انجام‌شده (کانبان)
+                        </label>
+                        <input
+                          type="text"
+                          value={kanbanDoneList}
+                          onChange={(e) => setKanbanDoneList(e.target.value)}
+                          className="w-full px-3 py-1.5 text-[11px] border rounded-lg focus:outline-none focus:ring-1"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                        تعیین برچسب‌ها — labelAssign (JSON) — برچسب‌ها: {labels.join('، ')}
+                      </label>
+                      <textarea
+                        value={labelAssignRaw}
+                        onChange={(e) => setLabelAssignRaw(e.target.value)}
+                        rows={2}
+                        dir="ltr"
+                        className="w-full px-3 py-2 text-[11px] font-mono border rounded-lg focus:outline-none focus:ring-1"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                        fieldIndexes (JSON) — ترتیب ستون‌ها: عنوان، توضیحات، برچسب، افراد، زمان، ابست
+                      </label>
+                      <textarea
+                        value={fieldIndexesRaw}
+                        onChange={(e) => setFieldIndexesRaw(e.target.value)}
+                        rows={2}
+                        dir="ltr"
+                        className="w-full px-3 py-2 text-[11px] font-mono border rounded-lg focus:outline-none focus:ring-1"
+                      />
+                    </div>
+                    {contentIds.length > 0 && (
+                      <p className="text-[11px] text-slate-400" dir="ltr">
+                        contentId:{' '}
+                        <span className="font-mono">
+                          {contentIds.map((c) => c.contentId).join(', ')}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* actions */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={uploadAndPreview}
+                  disabled={busy || rows.length === 0}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 text-xs font-extrabold rounded-xl shadow-lg shadow-sky-500/20 transition-all active:scale-95"
+                >
+                  {step === 'uploading' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <FileSpreadsheet className="w-4 h-4" />
+                  )}
+                  <span>
+                    {contentIds.length
+                      ? 'آپلود و پیش‌نمایش مجدد'
+                      : `۱. آپلود ${toFaNum(rows.length)} وظیفه در میزیتو`}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={runImport}
+                  disabled={busy || !contentIds.length}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-xs font-extrabold rounded-xl shadow-lg shadow-emerald-500/20 transition-all active:scale-95"
+                >
+                  {step === 'importing' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CloudUpload className="w-4 h-4" />
+                  )}
+                  <span>۲. ساخت پروژه و همه وظایف یکجا</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadMizitoCsv(rows, single ? `mizito-${single.replace(/\s+/g, '-')}` : 'mizito-all-projects')
+                  }
+                  disabled={!rows.length}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-white/5 hover:bg-white/10 disabled:opacity-40 text-slate-200 text-xs font-bold rounded-xl border border-white/10 transition-all active:scale-95"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>اگر خودکار نشد: دانلود CSV</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearSyncedMarks();
+                    setPrepared(null);
+                    setContentIds([]);
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 rounded-lg"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  پاک کردن سابقه ایمپورت
+                </button>
+              </div>
+
+              {preview && (
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-200">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  {preview.hint}
+                  {preview.errors ? ` — ${toFaNum(preview.errors)} مورد «error» در پاسخ` : ''}
+                </p>
+              )}
+
+              {importResult && (
+                <p className="text-[11px] font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-400/25 rounded-xl px-3 py-2">
+                  {importResult}
+                </p>
+              )}
+
+              {(advanced || error) && (
+                <details className="rounded-2xl border border-white/10 bg-black/30 px-3.5 py-2">
+                  <summary className="text-[11px] font-bold text-slate-300 cursor-pointer">
+                    پاسخ خام میزیتو (برای رفع خطا)
+                  </summary>
+                  <pre className="mt-2 text-[10px] font-mono text-slate-400 overflow-x-auto max-h-52" dir="ltr">
+                    {JSON.stringify({ upload: rawUpload, prepared }, null, 2)}
+                  </pre>
+                </details>
+              )}
+            </>
+          )}
+
+          {error && (
+            <p className="text-[11px] font-semibold text-rose-300 bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
