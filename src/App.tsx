@@ -358,6 +358,7 @@ export function App() {
   const [updateStatus, setUpdateStatus] = useState<
     'idle' | 'checking' | 'up-to-date' | 'available' | 'updating' | 'error'
   >('idle');
+  const [isDesktopApp, setIsDesktopApp] = useState(false);
   const [behindCount, setBehindCount] = useState(0);
   const [updateInfo, setUpdateInfo] = useState<{
     branch?: string;
@@ -375,6 +376,7 @@ export function App() {
       const res = await fetch('/api/system/check-update');
       const data = await res.json();
       if (!data.ok) throw new Error(data.error || 'خطا');
+      setIsDesktopApp(data.desktop === true);
       setBehindCount(data.behindCount || 0);
       setUpdateInfo({
         branch: data.branch,
@@ -435,7 +437,9 @@ export function App() {
         title: 'ارتباط با سرویس آپدیت برقرار نشد',
         lines: [
           err instanceof Error ? err.message : String(err),
-          'برنامه باید با «npm run dev» بالا باشد تا دکمه آپدیت کار کند.',
+          isDesktopApp
+            ? 'نسخهٔ نصب‌شده است؛ برای آپدیت از ریلیز جدید گیت‌هاب استفاده کنید.'
+            : 'برنامه باید با «npm run dev» بالا باشد تا دکمه آپدیت کار کند.',
         ],
       });
       showToast('سرویس آپدیت در دسترس نیست (برنامه را با npm run dev اجرا کنید).', 'error');
@@ -761,7 +765,13 @@ export function App() {
                 />
               </label>
               <button
-                onClick={() => (updateStatus === 'available' ? applySystemUpdate() : checkSystemUpdate(false))}
+                onClick={() =>
+                  isDesktopApp
+                    ? showToast('نسخهٔ نصب‌شده است؛ با انتشار ریلیز جدید، آپدیت خودکار نصب می‌شود.', 'info')
+                    : updateStatus === 'available'
+                    ? applySystemUpdate()
+                    : checkSystemUpdate(false)
+                }
                 disabled={updateStatus === 'checking' || updateStatus === 'updating'}
                 className={`w-full py-2.5 px-4 rounded-xl border text-xs font-semibold flex items-center justify-between transition-colors disabled:opacity-60 ${
                   updateStatus === 'available'
@@ -779,11 +789,13 @@ export function App() {
                     : updateStatus === 'available'
                     ? `آپدیت سیستم (${toFaNum(behindCount)} تغییر جدید)`
                     : updateStatus === 'up-to-date'
-                    ? 'سیستم به‌روز است (آخرین نسخه)'
+                    ? isDesktopApp
+                      ? 'نسخهٔ نصب‌شده (آخرین نسخه)'
+                      : 'سیستم به‌روز است (آخرین نسخه)'
                     : 'بررسی به‌روزرسانی سیستم'}
                 </span>
                 <span className="text-[11px] font-bold">
-                  {updateStatus === 'available' ? 'نصب آپدیت' : 'بررسی مجدد'}
+                  {updateStatus === 'available' ? 'نصب آپدیت' : isDesktopApp ? 'خودکار' : 'بررسی مجدد'}
                 </span>
               </button>
 
