@@ -16,6 +16,7 @@ const TOKEN_KEY = 'im_mizito_token_v1';
 const SETTINGS_KEY = 'im_mizito_settings_v1';
 const SYNCED_KEY = 'im_mizito_synced_v1';
 const USER_MAP_KEY = 'im_mizito_user_map_v1';
+const HOST_KEY = 'im_mizito_host_v1';
 
 /** ستون‌های قالب واردات اکسل میزیتو (دقیقاً همان ۶ ستون) */
 export const MIZITO_COLUMNS = [
@@ -79,13 +80,29 @@ function safeSet(key: string, value: string) {
   }
 }
 
+function cleanToken(raw: string): string {
+  return String(raw || '').trim().replace(/^["']|["']$/g, '').replace(/\s+/g, '');
+}
+
 export function loadMizitoToken(): string {
   return safeGet(TOKEN_KEY) || '';
 }
 
 export function saveMizitoToken(token: string) {
-  if (token.trim()) safeSet(TOKEN_KEY, token.trim());
+  const value = cleanToken(token);
+  if (value) safeSet(TOKEN_KEY, value);
   else window.localStorage.removeItem(TOKEN_KEY);
+}
+
+/** آدرس API میزیتو؛ کلاینت تست‌شده پیش‌فرض app.mizito.ir است */
+export const MIZITO_HOSTS = ['https://app.mizito.ir', 'https://office.mizito.ir'];
+
+export function loadMizitoHost(): string {
+  return safeGet(HOST_KEY) || MIZITO_HOSTS[0];
+}
+
+export function saveMizitoHost(host: string) {
+  safeSet(HOST_KEY, host || MIZITO_HOSTS[0]);
 }
 
 export function loadMizitoSettings(): MizitoSettings {
@@ -182,6 +199,15 @@ function describeHttpError(res: Response, text: string): string {
       .filter(Boolean)
       .join(' ');
   }
+  if (res.status === 400) {
+    return [
+      'میزیتو درخواست را با ۴۰۰ رد کرد (یعنی به سرور رسید ولی شکل درخواست را نپذیرفت).',
+      'آدرس API را از «تنظیمات ویزارد» عوض کنید یا توکن را دوباره و بدون فاصله/گیومه Paste کنید.',
+      parsed?.body ? `متن پاسخ: ${String(parsed.body).slice(0, 200)}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
   if (res.status === 401) {
     return 'توکن میزیتو منقضی یا نامعتبر است؛ از office.mizito.ir دوباره copy(localStorage.token) را بگیرید.';
   }
@@ -219,7 +245,7 @@ async function mizitoCall<T = unknown>(
   const res = await fetch('/api/mizito/call', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token, method, payload }),
+    body: JSON.stringify({ token, method, payload, apiHost: loadMizitoHost() }),
   });
   const text = await res.text();
   if (!res.ok) throw new Error(describeHttpError(res, text));
@@ -387,7 +413,7 @@ export async function uploadMizitoWorkbook(rows: MizitoRow[], fileName: string):
   form.append('upload', blob, fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`);
   const res = await fetch('/api/mizito/upload', {
     method: 'POST',
-    headers: { 'x-mizito-token': token },
+    headers: { 'x-mizito-token': token, 'x-mizito-host': loadMizitoHost() },
     body: form,
   });
   const text = await res.text();
