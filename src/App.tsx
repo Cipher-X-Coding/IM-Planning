@@ -258,8 +258,51 @@ export function App() {
     document.documentElement.classList.add('dark');
   }, []);
 
+  const [updateStatus, setUpdateStatus] = useState<
+    'idle' | 'checking' | 'up-to-date' | 'available' | 'updating' | 'error'
+  >('idle');
+  const [behindCount, setBehindCount] = useState(0);
+
+  const checkSystemUpdate = async (silent = false) => {
+    setUpdateStatus('checking');
+    try {
+      const res = await fetch('/api/system/check-update');
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'خطا');
+      setBehindCount(data.behindCount || 0);
+      if (data.upToDate) {
+        setUpdateStatus('up-to-date');
+        if (!silent) showToast('سیستم روی آخرین نسخه است.');
+      } else {
+        setUpdateStatus('available');
+        showToast(
+          `${toFaNum(data.behindCount)} به‌روزرسانی جدید موجود است. برای دریافت روی دکمه آپدیت کلیک کنید.`,
+          'info'
+        );
+      }
+    } catch {
+      setUpdateStatus('error');
+      if (!silent) showToast('بررسی به‌روزرسانی ناموفق بود.', 'error');
+    }
+  };
+
+  const applySystemUpdate = async () => {
+    setUpdateStatus('updating');
+    try {
+      const res = await fetch('/api/system/apply-update', { method: 'POST' });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'خطا');
+      showToast('به‌روزرسانی انجام شد! در حال بارگذاری مجدد...');
+      setTimeout(() => window.location.reload(), 900);
+    } catch {
+      setUpdateStatus('error');
+      showToast('دریافت به‌روزرسانی با خطا مواجه شد.', 'error');
+    }
+  };
+
   useEffect(() => {
     syncOnlineHolidays();
+    checkSystemUpdate(true);
   }, []);
 
   useEffect(() => {
@@ -561,6 +604,32 @@ export function App() {
                   }}
                 />
               </label>
+              <button
+                onClick={() => (updateStatus === 'available' ? applySystemUpdate() : checkSystemUpdate(false))}
+                disabled={updateStatus === 'checking' || updateStatus === 'updating'}
+                className={`w-full py-2.5 px-4 rounded-xl border text-xs font-semibold flex items-center justify-between transition-colors disabled:opacity-60 ${
+                  updateStatus === 'available'
+                    ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-200'
+                    : updateStatus === 'up-to-date'
+                    ? 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/30 text-emerald-300'
+                    : 'bg-slate-900 hover:bg-slate-700 border-slate-700 text-slate-300'
+                }`}
+              >
+                <span>
+                  {updateStatus === 'checking'
+                    ? 'در حال بررسی نسخه جدید...'
+                    : updateStatus === 'updating'
+                    ? 'در حال دریافت و نصب آپدیت...'
+                    : updateStatus === 'available'
+                    ? `آپدیت سیستم (${toFaNum(behindCount)} تغییر جدید)`
+                    : updateStatus === 'up-to-date'
+                    ? 'سیستم به‌روز است (آخرین نسخه)'
+                    : 'بررسی به‌روزرسانی سیستم'}
+                </span>
+                <span className="text-[11px] font-bold">
+                  {updateStatus === 'available' ? 'نصب آپدیت' : 'بررسی مجدد'}
+                </span>
+              </button>
             </div>
           </div>
         </div>
