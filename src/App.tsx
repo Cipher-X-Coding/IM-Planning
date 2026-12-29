@@ -262,6 +262,15 @@ export function App() {
     'idle' | 'checking' | 'up-to-date' | 'available' | 'updating' | 'error'
   >('idle');
   const [behindCount, setBehindCount] = useState(0);
+  const [updateInfo, setUpdateInfo] = useState<{
+    branch?: string;
+    diverged?: boolean;
+    dirty?: boolean;
+    aheadCount?: number;
+    latestCommit?: string;
+    currentCommit?: string;
+  }>({});
+  const [updateLog, setUpdateLog] = useState<{ title: string; lines: string[] } | null>(null);
 
   const checkSystemUpdate = async (silent = false) => {
     setUpdateStatus('checking');
@@ -270,6 +279,17 @@ export function App() {
       const data = await res.json();
       if (!data.ok) throw new Error(data.error || 'خطا');
       setBehindCount(data.behindCount || 0);
+      setUpdateInfo({
+        branch: data.branch,
+        diverged: data.diverged,
+        dirty: data.dirty,
+        aheadCount: data.aheadCount,
+        latestCommit: data.latestCommit,
+        currentCommit: data.currentCommit,
+      });
+      if (data.dirty && !silent) {
+        showToast('تغییرات ذخیره‌نشده دارید؛ هنگام آپدیت موقتاً کنار گذاشته و برگردانده می‌شود.', 'info');
+      }
       if (data.upToDate) {
         setUpdateStatus('up-to-date');
         if (!silent) showToast('سیستم روی آخرین نسخه است.');
@@ -288,15 +308,40 @@ export function App() {
 
   const applySystemUpdate = async () => {
     setUpdateStatus('updating');
+    setUpdateLog(null);
     try {
       const res = await fetch('/api/system/apply-update', { method: 'POST' });
       const data = await res.json();
-      if (!data.ok) throw new Error(data.error || 'خطا');
+      const lines: string[] = Array.isArray(data.steps) ? data.steps : [];
+      if (!data.ok) {
+        setUpdateStatus('error');
+        setUpdateLog({
+          title: 'آپدیت انجام نشد — جزئیات خطا',
+          lines: [
+            `شاخه: ${data.branch || updateInfo.branch || 'نامشخص'}`,
+            ...(data.error ? String(data.error).split('\n') : []),
+            ...lines,
+          ],
+        });
+        showToast(String(data.error || 'خطا').split('\n')[0].slice(0, 120), 'error');
+        return;
+      }
+      setUpdateLog({
+        title: 'به‌روزرسانی انجام شد',
+        lines: [...lines, `نسخه فعلی: ${data.newCommit || ''}`],
+      });
       showToast('به‌روزرسانی انجام شد! در حال بارگذاری مجدد...');
-      setTimeout(() => window.location.reload(), 900);
-    } catch {
+      setTimeout(() => window.location.reload(), 1200);
+    } catch (err) {
       setUpdateStatus('error');
-      showToast('دریافت به‌روزرسانی با خطا مواجه شد.', 'error');
+      setUpdateLog({
+        title: 'ارتباط با سرویس آپدیت برقرار نشد',
+        lines: [
+          err instanceof Error ? err.message : String(err),
+          'برنامه باید با «npm run dev» بالا باشد تا دکمه آپدیت کار کند.',
+        ],
+      });
+      showToast('سرویس آپدیت در دسترس نیست (برنامه را با npm run dev اجرا کنید).', 'error');
     }
   };
 
@@ -630,6 +675,27 @@ export function App() {
                   {updateStatus === 'available' ? 'نصب آپدیت' : 'بررسی مجدد'}
                 </span>
               </button>
+
+              {updateStatus === 'error' && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-200">
+                  <span>
+                    آپدیت انجام نشد{updateInfo.branch ? ` (شاخه: ${updateInfo.branch})` : ''}
+                  </span>
+                  <button
+                    onClick={() =>
+                      setUpdateLog(
+                        updateLog || {
+                          title: 'جزئیات آپدیت',
+                          lines: ['خروجی خطایی ثبت نشده است. دوباره «بررسی مجدد» را بزنید.'],
+                        }
+                      )
+                    }
+                    className="font-bold underline underline-offset-2 hover:text-white"
+                  >
+                    مشاهده جزئیات
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1355,6 +1421,48 @@ export function App() {
         onToggleTheme={() => {}}
         onOpenProjectCalendar={(p) => setCalendarProject(p)}
       />
+      {updateLog && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fade-in"
+          onClick={() => setUpdateLog(null)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[80vh] overflow-hidden bg-slate-900 border border-white/15 rounded-3xl shadow-2xl flex flex-col animate-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+              <h3 className="text-sm font-extrabold text-white">{updateLog.title}</h3>
+              <button
+                onClick={() => setUpdateLog(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <pre
+              dir="ltr"
+              className="flex-1 overflow-auto px-5 py-4 text-[11px] leading-relaxed font-mono text-slate-300 whitespace-pre-wrap break-words"
+            >
+              {updateLog.lines.join('\n')}
+            </pre>
+            <div className="px-5 py-3 border-t border-white/10 flex items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-400" dir="rtl">
+                راه‌حل دستی: در پوشه برنامه دستور <span className="font-mono">git pull origin main</span>{' '}
+                و سپس <span className="font-mono">npm install</span> را اجرا کنید.
+              </p>
+              <button
+                onClick={() => {
+                  navigator.clipboard?.writeText(updateLog.lines.join('\n'));
+                  showToast('متن خطا کپی شد.');
+                }}
+                className="shrink-0 px-3.5 py-2 text-[11px] font-bold text-white bg-white/10 hover:bg-white/20 rounded-xl"
+              >
+                کپی جزئیات
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

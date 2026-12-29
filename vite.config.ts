@@ -2,60 +2,178 @@ import { defineConfig, Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { execSync } from 'node:child_process'
 
+/** اجرای یک دستور و برگرداندن خروجی/خطا به‌جای پرت کردن استثنا */
+function run(cmd: string, timeoutMs = 60000): { ok: boolean; out: string } {
+  try {
+    const out = execSync(cmd, {
+      stdio: 'pipe',
+      encoding: 'utf-8',
+      timeout: timeoutMs,
+      maxBuffer: 10 * 1024 * 1024,
+    })
+    return { ok: true, out: String(out || '').trim() }
+  } catch (err) {
+    const e = err as { stdout?: string; stderr?: string; message?: string }
+    const detail = [e.stderr, e.stdout, e.message]
+      .filter(Boolean)
+      .join('\n')
+      .replace(/git@[^ ]+|https?:\/\/[^\s]+/g, (m) => m) // مسیرها را نگه می‌داریم
+      .trim()
+    return { ok: false, out: detail.split('\n').slice(-12).join('\n') }
+  }
+}
+
+function readBody(req: NodeJS.ReadableStream): Promise<string> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = []
+    req.on('data', (c) => chunks.push(c as Buffer))
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')))
+  })
+}
+
+function json(res: ServerResponseLike, status: number, payload: unknown) {
+  res.statusCode = status
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.end(JSON.stringify(payload))
+}
+
+interface ServerResponseLike {
+  statusCode: number
+  setHeader(name: string, value: string): void
+  end(chunk?: string): void
+}
+
 function systemUpdaterPlugin(): Plugin {
   return {
     name: 'im-system-updater',
     configureServer(server) {
+      /* ---------------- بررسی نسخه ---------------- */
       server.middlewares.use('/api/system/check-update', (_req, res) => {
-        res.setHeader('Content-Type', 'application/json; charset=utf-8')
         try {
-          execSync('git fetch origin main --quiet', { stdio: 'pipe', timeout: 15000 })
-          const behindRaw = execSync('git rev-list --count HEAD..origin/main', {
-            stdio: 'pipe',
-            encoding: 'utf-8',
-          }).trim()
-          const behindCount = Number(behindRaw) || 0
-          const currentCommit = execSync('git rev-parse --short HEAD', {
-            stdio: 'pipe',
-            encoding: 'utf-8',
-          }).trim()
-          const latestCommit = execSync('git rev-parse --short origin/main', {
-            stdio: 'pipe',
-            encoding: 'utf-8',
-          }).trim()
-          res.end(
-            JSON.stringify({
-              ok: true,
-              upToDate: behindCount === 0,
-              behindCount,
-              currentCommit,
-              latestCommit,
-            })
-          )
-        } catch (err) {
-          res.statusCode = 500
-          res.end(
-            JSON.stringify({
+          const branch = run('git rev-parse --abbrev-ref HEAD').out || 'unknown'
+          const fetch = run('git fetch origin main --quiet --prune', 20000)
+          if (!fetch.ok) {
+            return json(res, 500, {
               ok: false,
-              error: err instanceof Error ? err.message : 'خطا در بررسی نسخه',
+              branch,
+              error: 'دریافت اطلاعات از گیت‌هاب ناموفق بود.',
+              log: fetch.out,
             })
-          )
+          }
+          const behind = Number(run('git rev-list --count HEAD..origin/main').out) || 0
+          const ahead = Number(run('git rev-list --count origin/main..HEAD').out) || 0
+          const dirty = Boolean(run('git status --porcelain').out)
+          return json(res, 200, {
+            ok: true,
+            branch,
+            upToDate: behind === 0,
+            behindCount: behind,
+            aheadCount: ahead,
+            diverged: behind > 0 && ahead > 0,
+            dirty,
+            currentCommit: run('git rev-parse --short HEAD').out,
+            latestCommit: run('git rev-parse --short origin/main').out,
+          })
+        } catch (err) {
+          return json(res, 500, {
+            ok: false,
+            error: err instanceof Error ? err.message : 'خطا در بررسی نسخه',
+          })
         }
       })
 
+      /* ---------------- اجرای آپدیت ---------------- */
+      server.middlewares.use('/api/system/apply-update', async (req, res) => {
+        if (req.method !== 'POST') return json(res, 405, { ok: false, error: 'Method not allowed' })
+        const steps: string[] = []
+        const log = (label: string, r: { ok: boolean; out: string }) => {
+          steps.push(`${r.ok ? '✓' : '✗'} ${label}${r.out ? `\n${r.out}` : ''}`)
+        }
+        try {
+          const branch = run('git rev-parse --abbrev-ref HEAD').out || 'unknown'
+          steps.push(`• شاخه فعلی: ${branch}`)
+
+          // ۱) ذخیره تغییرات محلی تا merge با موفقیت انجام شود
+          const dirty = Boolean(run('git status --porcelain').out)
+          let stashed = false
+          if (dirty) {
+            const st = run('git stash push --include-untracked -m "masterplan-auto-update"')
+            log('ذخیره تغییرات محلی (stash)', st)
+            stashed = st.ok
+            if (!st.ok) return json(res, 500, { ok: false, branch, steps, error: st.out })
+          }
+
+          // ۲) دریافت
+          const fetch = run('git fetch origin main --quiet --prune', 30000)
+          log('git fetch origin main', fetch)
+          if (!fetch.ok) {
+            if (stashed) log('بازگردانی تغییرات محلی', run('git stash pop'))
+            return json(res, 500, {
+              ok: false,
+              branch,
+              steps,
+              error:
+                fetch.out +
+                '\n\nراهنمایی: اگر خطای authentication دیدید یعنی دسترسی گیت‌هاب این کامپیوتر باید دوباره وارد شود (git credential).',
+            })
+          }
+
+          // ۳) ادغام با استراتژی مشخص (حل خطای رایج: divergent branches)
+          const pull = run(
+            'git -c pull.rebase=false -c pull.ff=true merge --no-edit --no-ff FETCH_HEAD 2>&1 || git -c pull.rebase=false pull --no-edit --no-ff origin main 2>&1',
+            60000
+          )
+          log('git pull origin main', pull)
+
+          // ۴) بازگردانی تغییرات محلی
+          if (stashed) log('بازگردانی تغییرات محلی (stash pop)', run('git stash pop', 30000))
+
+          if (!pull.ok) {
+            return json(res, 500, {
+              ok: false,
+              branch,
+              steps,
+              error:
+                pull.out +
+                '\n\nراهنمایی: اگر خطای conflict دارید، فایل‌های درگیر را در ادیتور ذخیره کنید و دوباره «npm run dev» را اجرا کنید.',
+            })
+          }
+
+          // ۵) نصب پکیج‌ها در صورت نیاز
+          const needInstall =
+            !run('node -e "require(\'fs\').accessSync(\'node_modules\')"').ok ||
+            /package(-lock)?\.json/.test(pull.out)
+          if (needInstall) {
+            const inst = run('npm install --no-audit --no-fund', 240000)
+            log('npm install', inst)
+            if (!inst.ok) {
+              return json(res, 500, { ok: false, branch, steps, error: inst.out })
+            }
+          } else {
+            steps.push('• نیازی به npm install نبود.')
+          }
+
+          return json(res, 200, {
+            ok: true,
+            branch,
+            steps,
+            message: 'به‌روزرسانی با موفقیت انجام شد.',
+            newCommit: run('git rev-parse --short HEAD').out,
+          })
+        } catch (err) {
+          return json(res, 500, {
+            ok: false,
+            steps,
+            error: err instanceof Error ? err.message : 'خطای نامشخص در آپدیت',
+          })
+        }
+      })
+
+      /* ---------------- پروکسی میزیتو ---------------- */
       server.middlewares.use('/api/mizito/upload', async (req, res) => {
-        res.setHeader('Content-Type', 'application/json; charset=utf-8')
-        if (req.method !== 'POST') {
-          res.statusCode = 405
-          res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
-          return
-        }
+        if (req.method !== 'POST') return json(res, 405, { ok: false, error: 'Method not allowed' })
         const token = String(req.headers['x-mizito-token'] || '')
-        if (!token) {
-          res.statusCode = 400
-          res.end(JSON.stringify({ ok: false, error: 'missing token' }))
-          return
-        }
+        if (!token) return json(res, 400, { ok: false, error: 'missing token' })
         try {
           const chunks: Buffer[] = []
           for await (const chunk of req) chunks.push(chunk as Buffer)
@@ -70,88 +188,40 @@ function systemUpdaterPlugin(): Plugin {
           })
           const text = await upstream.text()
           res.statusCode = upstream.status
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
           res.end(text)
         } catch (err) {
-          res.statusCode = 502
-          res.end(
-            JSON.stringify({
-              ok: false,
-              error: err instanceof Error ? err.message : 'خطا در آپلود فایل در میزیتو',
-            })
-          )
+          json(res, 502, {
+            ok: false,
+            error: err instanceof Error ? err.message : 'خطا در ارتباط با میزیتو',
+          })
         }
       })
 
       server.middlewares.use('/api/mizito/call', async (req, res) => {
-        res.setHeader('Content-Type', 'application/json; charset=utf-8')
-        if (req.method !== 'POST') {
-          res.statusCode = 405
-          res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
-          return
-        }
+        if (req.method !== 'POST') return json(res, 405, { ok: false, error: 'Method not allowed' })
         try {
-          const chunks: Buffer[] = []
-          for await (const chunk of req) chunks.push(chunk as Buffer)
-          const body = JSON.parse(Buffer.concat(chunks).toString('utf-8') || '{}')
+          const body = JSON.parse((await readBody(req)) || '{}')
           const method = String(body.method || '')
           const token = String(body.token || '')
           if (!/^[A-Za-z]+\.[A-Za-z]+$/.test(method)) {
-            res.statusCode = 400
-            res.end(JSON.stringify({ ok: false, error: 'invalid method name' }))
-            return
+            return json(res, 400, { ok: false, error: 'invalid method name' })
           }
-          if (!token) {
-            res.statusCode = 400
-            res.end(JSON.stringify({ ok: false, error: 'missing token' }))
-            return
-          }
+          if (!token) return json(res, 400, { ok: false, error: 'missing token' })
           const upstream = await fetch(`https://app.mizito.ir/api/${method}`, {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-token': token,
-            },
+            headers: { 'Content-Type': 'application/json', 'x-token': token },
             body: JSON.stringify(body.payload ?? {}),
           })
           const text = await upstream.text()
           res.statusCode = upstream.status
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
           res.end(text)
         } catch (err) {
-          res.statusCode = 502
-          res.end(
-            JSON.stringify({
-              ok: false,
-              error: err instanceof Error ? err.message : 'خطا در ارتباط با میزیتو',
-            })
-          )
-        }
-      })
-
-      server.middlewares.use('/api/system/apply-update', (req, res) => {
-        if (req.method !== 'POST') {
-          res.statusCode = 405
-          res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
-          return
-        }
-        res.setHeader('Content-Type', 'application/json; charset=utf-8')
-        try {
-          const pullOut = execSync('git pull origin main', {
-            stdio: 'pipe',
-            encoding: 'utf-8',
-            timeout: 30000,
+          json(res, 502, {
+            ok: false,
+            error: err instanceof Error ? err.message : 'خطا در ارتباط با میزیتو',
           })
-          if (pullOut.includes('package.json') || pullOut.includes('package-lock.json')) {
-            execSync('npm install', { stdio: 'pipe', timeout: 120000 })
-          }
-          res.end(JSON.stringify({ ok: true, message: 'به‌روزرسانی با موفقیت انجام شد.' }))
-        } catch (err) {
-          res.statusCode = 500
-          res.end(
-            JSON.stringify({
-              ok: false,
-              error: err instanceof Error ? err.message : 'خطا در دریافت به‌روزرسانی',
-            })
-          )
         }
       })
     },
