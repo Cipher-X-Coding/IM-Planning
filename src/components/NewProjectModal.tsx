@@ -103,10 +103,10 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-slate-900/90 backdrop-blur-2xl border border-white/15 rounded-3xl shadow-2xl overflow-hidden animate-scale-in"
+        className="w-full max-w-3xl max-h-[90vh] flex flex-col bg-slate-900/90 backdrop-blur-2xl border border-white/15 rounded-3xl shadow-2xl overflow-hidden animate-scale-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 shrink-0">
           <h2 className="text-base font-extrabold text-white">ساخت پروژه جدید</h2>
           <button
             onClick={onClose}
@@ -116,79 +116,98 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              نام پروژه
-            </label>
-            <input
-              required
-              autoFocus
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="مثلاً: بانک ویلا"
-              className="w-full px-3.5 py-2.5 text-sm border rounded-xl focus:outline-none focus:ring-2"
-            />
-          </div>
+        <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* ستون اول: اطلاعات پروژه */}
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  نام پروژه
+                </label>
+                <input
+                  required
+                  autoFocus
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="مثلاً: بانک ویلا"
+                  className="w-full px-3.5 py-2.5 text-sm border rounded-xl focus:outline-none focus:ring-2"
+                />
+              </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                پکیج
-              </label>
-              <select
-                value={packageId}
-                onChange={(e) => setPackageId(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm border rounded-xl focus:outline-none focus:ring-2"
-              >
-                {packages.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                ماه همکاری
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={99}
-                required
-                value={monthNumber}
-                onChange={(e) => setMonthNumber(Number(e.target.value))}
-                className="w-full px-3 py-2.5 text-sm border rounded-xl focus:outline-none focus:ring-2"
-              />
-            </div>
-          </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    پکیج
+                  </label>
+                  <select
+                    value={packageId}
+                    onChange={(e) => setPackageId(e.target.value)}
+                    className="w-full px-3 py-2.5 text-sm border rounded-xl focus:outline-none focus:ring-2"
+                  >
+                    {packages.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    ماه همکاری
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    required
+                    value={monthNumber}
+                    onChange={(e) => setMonthNumber(Number(e.target.value))}
+                    className="w-full px-3 py-2.5 text-sm border rounded-xl focus:outline-none focus:ring-2"
+                  />
+                </div>
+              </div>
 
-          <div className="rounded-2xl bg-indigo-500/10 border border-indigo-400/25 p-3.5 space-y-2 text-xs">
-            <div className="flex items-center justify-between text-indigo-200">
-              <span>کد محتواها:</span>
-              <span className="font-mono font-bold text-white" dir="ltr">
-                {firstCode} … {lastCode}
-              </span>
+              <div className="rounded-2xl bg-indigo-500/10 border border-indigo-400/25 p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between text-indigo-200">
+                  <span>کد محتواها:</span>
+                  <span className="font-mono font-bold text-white" dir="ltr">
+                    {firstCode} … {lastCode}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+                  <span className="text-slate-300">هر چند تا ریل، یک اسلایدی برود؟</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={reelsPerSlide}
+                    onChange={(e) => setReelsPerSlide(Number(e.target.value))}
+                    className="w-16 px-2 py-1 text-center text-xs font-bold border rounded-lg"
+                  />
+                </div>
+                <div className="text-[11px] text-indigo-300">
+                  محتواهای اسلایدی:{' '}
+                  <span className="font-bold text-white">
+                    {slidePositions.length > 0 ? slidePositions.join('، ') : '—'}
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  نام مشتری / برند (اختیاری)
+                </label>
+                <input
+                  value={client}
+                  onChange={(e) => setClient(e.target.value)}
+                  placeholder="اختیاری"
+                  className="w-full px-3.5 py-2.5 text-sm border rounded-xl focus:outline-none focus:ring-2"
+                />
+              </div>
             </div>
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
-              <span className="text-slate-300">هر چند تا ریل، یک اسلایدی برود؟</span>
-              <input
-                type="number"
-                min={1}
-                max={20}
-                value={reelsPerSlide}
-                onChange={(e) => setReelsPerSlide(Number(e.target.value))}
-                className="w-16 px-2 py-1 text-center text-xs font-bold border rounded-lg"
-              />
-            </div>
-            <div className="text-[11px] text-indigo-300">
-              محتواهای اسلایدی:{' '}
-              <span className="font-bold text-white">
-                {slidePositions.length > 0 ? slidePositions.join('، ') : '—'}
-              </span>
-            </div>
-          </div>
+
+            {/* ستون دوم: زمان‌بندی و رنگ */}
+            <div className="space-y-4">
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
@@ -276,55 +295,46 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              نام مشتری / برند (اختیاری)
-            </label>
-            <input
-              value={client}
-              onChange={(e) => setClient(e.target.value)}
-              placeholder="اختیاری"
-              className="w-full px-3.5 py-2.5 text-sm border rounded-xl focus:outline-none focus:ring-2"
-            />
-          </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-2">
+                  رنگ پروژه
+                </label>
+                <div className="flex items-center gap-2.5">
+                  {PROJECT_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setColor(c)}
+                      className={`w-7 h-7 rounded-full transition-all ${
+                        color === c ? 'scale-110 ring-2 ring-offset-2 ring-offset-slate-900 ring-white' : 'opacity-70 hover:opacity-100'
+                      }`}
+                      style={{ backgroundColor: c }}
+                    />
+                  ))}
+                </div>
+              </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-2">
-              رنگ پروژه
-            </label>
-            <div className="flex items-center gap-2.5">
-              {PROJECT_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setColor(c)}
-                  className={`w-7 h-7 rounded-full transition-all ${
-                    color === c ? 'scale-110 ring-2 ring-offset-2 ring-offset-slate-900 ring-white' : 'opacity-70 hover:opacity-100'
-                  }`}
-                  style={{ backgroundColor: c }}
-                />
-              ))}
+              {startMode === 'normal' && (
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-800/80 border border-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={addFourDays}
+                    onChange={(e) => setAddFourDays(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 rounded accent-blue-500 cursor-pointer"
+                  />
+                  <span className="text-xs font-semibold text-slate-200 leading-relaxed">
+                    افزودن ۴ روز به شروع پروژه
+                    <span className="block text-[11px] font-normal text-slate-400">
+                      تاریخ شروع پروژه ۴ روز جلوتر می‌رود تا سناریونویسی از روز پنجم آغاز شود.
+                    </span>
+                  </span>
+                </label>
+              )}
+
             </div>
           </div>
 
-          {startMode === 'normal' && (
-            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-800/80 border border-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={addFourDays}
-                onChange={(e) => setAddFourDays(e.target.checked)}
-                className="mt-0.5 w-4 h-4 rounded accent-blue-500 cursor-pointer"
-              />
-              <span className="text-xs font-semibold text-slate-200 leading-relaxed">
-                افزودن ۴ روز به شروع پروژه
-                <span className="block text-[11px] font-normal text-slate-400">
-                  تاریخ شروع پروژه ۴ روز جلوتر می‌رود تا سناریونویسی از روز پنجم آغاز شود.
-                </span>
-              </span>
-            </label>
-          )}
-
-          <div className="flex items-center justify-end gap-2 pt-3">
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-white/10">
             <button
               type="button"
               onClick={onClose}
