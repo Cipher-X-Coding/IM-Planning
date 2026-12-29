@@ -237,6 +237,14 @@ export const MizitoMonthModal: React.FC<MizitoMonthModalProps> = ({ project, onC
             </div>
           )}
 
+          {loadingLists && users.length === 0 && (
+            <div className="space-y-1.5 animate-pulse" aria-hidden>
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="h-7 rounded-lg bg-white/5" />
+              ))}
+            </div>
+          )}
+
           {/* مسئولین این ماه */}
           {identity && people.length > 0 && (
             <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 space-y-2">

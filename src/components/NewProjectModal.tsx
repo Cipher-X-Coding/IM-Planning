@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { PackageTemplate } from '../types';
-import { PROJECT_COLORS } from '../data/categories';
+import { CATEGORIES, PROJECT_COLORS } from '../data/categories';
 import {
   JALALI_MONTHS,
   addDays,
@@ -333,6 +333,33 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
 
             </div>
           </div>
+
+          {/* پیش‌نمایش زندهٔ وظیفه‌هایی که ساخته می‌شود */}
+          <details className="rounded-2xl border border-white/10 bg-white/[0.03] group">
+            <summary className="px-4 py-2.5 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-300 hover:text-white cursor-pointer select-none">
+              <span>
+                پیش‌نمایش وظیفه‌ها ({toFaNum(selectedPkg?.tasks.length || 0)} وظیفه)
+              </span>
+              <span className="text-[9px] font-normal text-slate-500 group-open:hidden">
+                لمس برای دیدن فهرست
+              </span>
+            </summary>
+            <div className="border-t border-white/5 max-h-44 overflow-y-auto divide-y divide-white/[0.05]">
+              {(selectedPkg?.tasks || []).slice(0, 25).map((t, i) => (
+                <div key={i} className="flex items-center justify-between gap-2 px-4 py-1.5">
+                  <span className="text-[10px] text-slate-200 truncate">{t.title}</span>
+                  <span className="shrink-0 text-[9px] text-slate-500 font-mono">
+                    {CATEGORIES[t.category]?.shortLabel || t.category} · روز +{toFaNum(t.dayOffset)}
+                  </span>
+                </div>
+              ))}
+              {(selectedPkg?.tasks.length || 0) > 25 && (
+                <div className="px-4 py-1.5 text-[9px] text-slate-500">
+                  و {toFaNum((selectedPkg?.tasks.length || 0) - 25)} وظیفهٔ دیگر…
+                </div>
+              )}
+            </div>
+          </details>
 
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-white/10">
             <button

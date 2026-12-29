@@ -105,6 +105,12 @@ export const MizitoImportWizard: React.FC<MizitoImportWizardProps> = ({
   const [labelMap, setLabelMap] = useState<Record<string, string>>(() => loadMizitoLabelMap());
   const [runs, setRuns] = useState<GroupRun[]>([]);
   const [doneTitles, setDoneTitles] = useState<string[]>([]);
+  const [doneStats, setDoneStats] = useState<{
+    members: number;
+    labels: number;
+    unmappedPeople: number;
+    unmappedLabels: number;
+  } | null>(null);
 
   const single = groups.length === 1 ? groups[0].name : '';
   const [titleInput, setTitleInput] = useState(single);
@@ -265,6 +271,12 @@ export const MizitoImportWizard: React.FC<MizitoImportWizardProps> = ({
         done.push(single ? title || g.name : g.name);
       }
       setDoneTitles(done);
+      setDoneStats({
+        members: Object.values(userMap).filter(Boolean).length,
+        labels: Object.values(labelMap).filter(Boolean).length,
+        unmappedPeople: people.filter((p) => !userMap[p]).length,
+        unmappedLabels: fileLabels.filter((l) => !labelMap[l]).length,
+      });
       setStep('done');
       onMessage?.('ایمپورت یک‌مرحله‌ای انجام شد.', 'ok');
     } catch (err) {
@@ -275,7 +287,7 @@ export const MizitoImportWizard: React.FC<MizitoImportWizardProps> = ({
       setError(msg);
       onMessage?.('ایمپورت ناموفق بود.', 'error');
     }
-  }, [groups, single, titleInput, userMap, labelMap, onMessage, runs]);
+  }, [groups, single, titleInput, userMap, labelMap, onMessage, runs, people, fileLabels]);
 
   if (!open) return null;
 
@@ -381,6 +393,14 @@ export const MizitoImportWizard: React.FC<MizitoImportWizardProps> = ({
                   بروزرسانی لیست اعضا/برچسب‌ها
                 </button>
               </div>
+
+              {loadingLists && users.length === 0 && (
+                <div className="space-y-1.5 animate-pulse" aria-hidden>
+                  {[0, 1, 2, 3].map((i) => (
+                    <div key={i} className="h-7 rounded-lg bg-white/5" />
+                  ))}
+                </div>
+              )}
 
               {/* اعضا */}
               {people.length > 0 && (
@@ -528,6 +548,23 @@ export const MizitoImportWizard: React.FC<MizitoImportWizardProps> = ({
                   <div className="text-[11px] text-emerald-100/80">
                     {doneTitles.join('، ')} — {toFaNum(taskCount)} وظیفه
                   </div>
+                  {doneStats && (
+                    <>
+                      <div className="flex flex-wrap justify-center gap-2 text-[10px] pt-1">
+                        <span className="px-2.5 py-1 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 font-bold">
+                          {toFaNum(doneStats.members)} مسئول وصل شد
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full bg-violet-500/15 border border-violet-400/30 text-violet-200 font-bold">
+                          {toFaNum(doneStats.labels)} برچسب وصل شد
+                        </span>
+                      </div>
+                      {doneStats.unmappedPeople + doneStats.unmappedLabels > 0 && (
+                        <p className="text-[9px] text-amber-200/75">
+                          {toFaNum(doneStats.unmappedPeople)} نقش بدون عضو و {toFaNum(doneStats.unmappedLabels)} برچسب بدون نگاشت ماندند — بعداً از «تنظیمات میزیتو» همان ماه قابل تکمیل است.
+                        </p>
+                      )}
+                    </>
+                  )}
                   <div className="flex items-center justify-center gap-2 pt-1">
                     <a
                       href="https://office.mizito.ir"

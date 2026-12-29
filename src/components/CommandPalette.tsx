@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Circle,
+  FileDown,
   FolderKanban,
   Image as ImageIcon,
   Plus,
+  Rocket,
   Search,
   Settings,
+  Users,
 } from 'lucide-react';
 import { Project } from '../types';
 import { CATEGORIES } from '../data/categories';
@@ -23,6 +26,9 @@ interface CommandPaletteProps {
   onOpenSettings: () => void;
   onToggleTheme: () => void;
   onOpenProjectCalendar: (project: Project) => void;
+  onMizitoImportLatest: () => void;
+  onMizitoDownloadLatest: () => void;
+  onMizitoSettingsLatest: () => void;
 }
 
 interface SearchItem {
@@ -44,6 +50,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenWorkspace,
   onOpenSettings,
   onOpenProjectCalendar,
+  onMizitoImportLatest,
+  onMizitoDownloadLatest,
+  onMizitoSettingsLatest,
 }) => {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -72,10 +81,34 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'workspace',
         label: 'مشاهده همه پروژه‌ها و خروجی اکسل',
-        subtitle: 'تایم‌لاین، تقویم، لیست روزانه و اکسل',
+        subtitle: 'تایم‌لاین، تقویم، لیست روزانه و وظایف',
         fields: ['همه پروژه‌ها', 'فضای کاری', 'اکسل', 'تایم لاین', 'تقویم', 'workspace'],
         icon: <FolderKanban className="w-4 h-4 text-sky-400" />,
         run: onOpenWorkspace,
+      },
+      {
+        id: 'mizito-import-latest',
+        label: 'ایمپورت آخرین ماه به میزیتو',
+        subtitle: 'جادوگر یک‌دکمه‌ای؛ ساخت پروژه و وظایف',
+        fields: ['ایمپورت میزیتو', 'میزیتو', 'import mizito', 'mizito', 'ارسال به میزیتو'],
+        icon: <Rocket className="w-4 h-4 text-indigo-400" />,
+        run: onMizitoImportLatest,
+      },
+      {
+        id: 'mizito-excel-latest',
+        label: 'دانلود اکسل آخرین ماه',
+        subtitle: 'فایل اکسل وظایف همان ماه',
+        fields: ['اکسل', 'دانلود اکسل', 'excel', 'دانلود فایل'],
+        icon: <FileDown className="w-4 h-4 text-emerald-400" />,
+        run: onMizitoDownloadLatest,
+      },
+      {
+        id: 'mizito-settings-latest',
+        label: 'تنظیمات میزیتو آخرین ماه',
+        subtitle: 'مسئولین و برچسب‌های همان ماه',
+        fields: ['تنظیمات میزیتو', 'مسئولین', 'برچسب‌ها', 'اعضا', 'نگاشت'],
+        icon: <Users className="w-4 h-4 text-violet-400" />,
+        run: onMizitoSettingsLatest,
       },
       {
         id: 'settings',
@@ -174,6 +207,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onOpenWorkspace,
     onOpenSettings,
     onOpenProjectCalendar,
+    onMizitoImportLatest,
+    onMizitoDownloadLatest,
+    onMizitoSettingsLatest,
   ]);
 
   useEffect(() => {

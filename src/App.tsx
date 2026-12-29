@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Calendar,
   CalendarPlus,
@@ -42,11 +42,43 @@ import { Header } from './components/Header';
 import { ExcelExportView } from './components/ExcelExportView';
 import { MizitoMonthModal } from './components/MizitoMonthModal';
 import { MizitoImportWizard } from './components/MizitoImportWizard';
-import { buildMizitoRows, projectImportKey } from './utils/mizito';
+import { buildMizitoRows, loadImportHistory, projectImportKey } from './utils/mizito';
 import { NewProjectModal } from './components/NewProjectModal';
 import { ContentCalendarModal } from './components/ContentCalendarModal';
 import { ToastContainer, ToastItem } from './components/Toast';
 import { CommandPalette } from './components/CommandPalette';
+
+const MonthProgressRing: React.FC<{ done: number; total: number }> = ({ done, total }) => {
+  const pct = total > 0 ? done / total : 0;
+  const R = 10;
+  const C = 2 * Math.PI * R;
+  return (
+    <svg
+      width="26"
+      height="26"
+      viewBox="0 0 26 26"
+      className="shrink-0"
+      role="img"
+      aria-label={`${done} از ${total} وظیفه انجام شده`}
+    >
+      <title>{`${done} از ${total} وظیفه انجام شده`}</title>
+      <circle cx="13" cy="13" r={R} stroke="rgba(148,163,184,.22)" strokeWidth="3.4" fill="none" />
+      <circle
+        cx="13"
+        cy="13"
+        r={R}
+        stroke="#34d399"
+        strokeWidth="3.4"
+        fill="none"
+        strokeLinecap="round"
+        strokeDasharray={C}
+        strokeDashoffset={C * (1 - pct)}
+        transform="rotate(-90 13 13)"
+        style={{ transition: 'stroke-dashoffset .6s ease' }}
+      />
+    </svg>
+  );
+};
 
 const ASSIGNEE_TASK_TYPES: { key: string; label: string; cat: TaskCategory }[] = [
   { key: 'ارسال تقویم محتوایی', label: 'ارسال تقویم محتوایی', cat: 'calendar' },
@@ -83,6 +115,7 @@ export function App() {
   const [screen, setScreen] = useState<'home' | 'workspace'>('home');
   const [packages, setPackages] = useState<PackageTemplate[]>(() => loadPackages());
   const [projects, setProjects] = useState<Project[]>(() => loadProjects());
+  const importHistory = loadImportHistory();
 
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [summaryProject, setSummaryProject] = useState<Project | null>(null);
@@ -281,8 +314,41 @@ export function App() {
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
-    setToasts((prev) => [...prev, { id: Date.now() + Math.random(), message, type }]);
+  const showToast = (
+    message: string,
+    type: 'success' | 'error' | 'info' = 'success',
+    action?: { label: string; onClick: () => void }
+  ) => {
+    setToasts((prev) => [...prev, { id: Date.now() + Math.random(), message, type, action }]);
+  };
+
+  /** حذف پروژه با امکان بازگردانی تا چند ثانیه */
+  const pendingDeleteRef = useRef<{ project: Project; index: number } | null>(null);
+  const undoDeleteProject = () => {
+    const pending = pendingDeleteRef.current;
+    if (!pending) return;
+    setProjects((prev) => {
+      const next = [...prev];
+      next.splice(Math.min(Math.max(pending.index, 0), next.length), 0, pending.project);
+      return next;
+    });
+    pendingDeleteRef.current = null;
+    showToast(`پروژه «${pending.project.name}» بازگردانده شد.`);
+  };
+
+  /** آخرین ماهِ ساخته‌شده (برای اکشن‌های سریع و ⌘K) */
+  const latestProject = projects.reduce<(typeof projects)[number] | null>(
+    (acc, p) => (!acc || p.startDate > acc.startDate ? p : acc),
+    null
+  );
+  const openLatestMizito = (target: 'import' | 'download' | 'settings') => {
+    if (!latestProject) {
+      showToast('هنوز پروژه‌ای وجود ندارد.', 'info');
+      return;
+    }
+    if (target === 'import') setMizitoWizardProject(latestProject);
+    else if (target === 'download') downloadReadableExcel(latestProject);
+    else setMizitoModalProject(latestProject);
   };
 
   useEffect(() => {
@@ -459,9 +525,23 @@ export function App() {
     );
   };
 
+  const handleToggleTaskDone = (projectId: string, taskId: string) => {
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id !== projectId
+          ? p
+          : { ...p, tasks: p.tasks.map((t) => (t.id === taskId ? { ...t, done: !t.done } : t)) }
+      )
+    );
+  };
+
   const handleDeleteProject = (projectId: string) => {
-    setProjects((prev) => prev.filter((p) => p.id !== projectId));
-    showToast('پروژه حذف شد.', 'info');
+    setProjects((prev) => {
+      const index = prev.findIndex((p) => p.id === projectId);
+      if (index >= 0) pendingDeleteRef.current = { project: prev[index], index };
+      return prev.filter((p) => p.id !== projectId);
+    });
+    showToast('پروژه حذف شد.', 'info', { label: 'بازگردانی', onClick: undoDeleteProject });
   };
 
   const handleCreateNextMonth = (project: Project) => {
@@ -741,7 +821,7 @@ export function App() {
             onImportJson={handleImportJson}
           />
 
-          <main className="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6 bg-slate-900">
+          <main className="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6 space-y-6 bg-slate-900">
             {/* Projects Grid */}
             <section className="bg-slate-900/55 backdrop-blur-2xl border border-white/10 rounded-3xl p-5">
               <div className="flex items-center justify-between mb-4">
@@ -752,8 +832,24 @@ export function App() {
               </div>
 
               {projects.length === 0 ? (
-                <div className="py-10 text-center text-sm text-slate-400">
-                  هنوز پروژه‌ای ثبت نشده است. از دکمه «پروژه جدید» شروع کنید.
+                <div className="py-12 flex flex-col items-center text-center gap-3">
+                  <div className="w-16 h-16 rounded-3xl bg-indigo-500/10 border border-indigo-400/25 flex items-center justify-center">
+                    <Clapperboard className="w-8 h-8 text-indigo-300" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-extrabold text-white">هنوز پروژه‌ای نساخته‌اید</div>
+                    <div className="text-[11px] text-slate-400 mt-1 max-w-xs leading-relaxed">
+                      یک پکیج (مثلاً «تولید محتوای ماهانه») انتخاب کنید؛ وظیفه‌ها، تاریخ‌ها و تعطیلات خودکار چیده می‌شود.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setNewProjectOpen(true)}
+                    className="flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs font-black text-white bg-gradient-to-l from-indigo-500 to-violet-600 hover:from-indigo-400 hover:to-violet-500 shadow-lg shadow-indigo-600/30 transition-all active:scale-95"
+                  >
+                    <Plus className="w-4 h-4" />
+                    ساخت اولین پروژه
+                  </button>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
@@ -810,12 +906,26 @@ export function App() {
                               className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-700/80 border border-slate-700/70 hover:border-blue-500/50 cursor-pointer transition-colors"
                             >
                               <div className="flex items-center gap-2 min-w-0">
+                                <MonthProgressRing
+                                  done={p.tasks.filter((t) => t.done).length}
+                                  total={p.tasks.length}
+                                />
                                 <span className="text-xs font-bold text-slate-100 shrink-0">
                                   ماه {toFaNum(p.monthNumber || 1)}
                                 </span>
                                 <span className="text-[11px] text-slate-400 font-mono truncate" dir="ltr">
                                   {formatJalaliSlash(p.startDate)}
                                 </span>
+                                {importHistory[projectImportKey(p)] && (
+                                  <span
+                                    title={`ثبت در میزیتو در تاریخ ${new Date(
+                                      importHistory[projectImportKey(p)].split('|')[0]
+                                    ).toLocaleDateString('fa-IR')}`}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 shrink-0"
+                                  >
+                                    ✓ میزیتو
+                                  </span>
+                                )}
                               </div>
                               <div className="flex items-center gap-1 shrink-0">
                                 <button
@@ -824,7 +934,7 @@ export function App() {
                                     setMizitoWizardProject(p);
                                   }}
                                   title="ایمپورت این ماه به میزیتو (یک دکمه)"
-                                  className="p-1.5 rounded-lg text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20 transition-colors"
+                                  aria-label="ایمپورت این ماه به میزیتو (یک دکمه)" className="p-2 sm:p-1.5 rounded-lg text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20 transition-colors"
                                 >
                                   <Rocket className="w-3.5 h-3.5" />
                                 </button>
@@ -834,7 +944,7 @@ export function App() {
                                     downloadReadableExcel(p);
                                   }}
                                   title="دانلود اکسل این ماه"
-                                  className="p-1.5 rounded-lg text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors"
+                                  aria-label="دانلود اکسل این ماه" className="p-2 sm:p-1.5 rounded-lg text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors"
                                 >
                                   <FileDown className="w-3.5 h-3.5" />
                                 </button>
@@ -844,7 +954,7 @@ export function App() {
                                     setMizitoModalProject(p);
                                   }}
                                   title="تنظیمات میزیتو این ماه (مسئولین و برچسب‌ها)"
-                                  className="p-1.5 rounded-lg text-violet-300 bg-violet-500/10 hover:bg-violet-500/20 transition-colors"
+                                  aria-label="تنظیمات میزیتو این ماه (مسئولین و برچسب‌ها)" className="p-2 sm:p-1.5 rounded-lg text-violet-300 bg-violet-500/10 hover:bg-violet-500/20 transition-colors"
                                 >
                                   <Users className="w-3.5 h-3.5" />
                                 </button>
@@ -854,7 +964,7 @@ export function App() {
                                     setCalendarProject(p);
                                   }}
                                   title="تقویم محتوایی (PNG)"
-                                  className="p-1.5 rounded-lg text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors"
+                                  aria-label="تقویم محتوایی (PNG)" className="p-2 sm:p-1.5 rounded-lg text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors"
                                 >
                                   <ImageIcon className="w-3.5 h-3.5" />
                                 </button>
@@ -867,7 +977,7 @@ export function App() {
                                     setTelegramProject(p);
                                   }}
                                   title="تنظیمات تلگرام"
-                                  className="p-1.5 rounded-lg text-sky-400 bg-sky-500/10 hover:bg-sky-500/20 transition-colors"
+                                  aria-label="تنظیمات تلگرام" className="p-2 sm:p-1.5 rounded-lg text-sky-400 bg-sky-500/10 hover:bg-sky-500/20 transition-colors"
                                 >
                                   <Settings className="w-3.5 h-3.5" />
                                 </button>
@@ -877,7 +987,7 @@ export function App() {
                                     setDeleteConfirmProject(p);
                                   }}
                                   title="حذف این ماه"
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
+                                  aria-label="حذف این ماه" className="p-2 sm:p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -892,10 +1002,47 @@ export function App() {
               )}
             </section>
 
-            <ExcelExportView projects={projects} onShiftTask={handleShiftTask} />
+            <ExcelExportView projects={projects} onShiftTask={handleShiftTask} onToggleTaskDone={handleToggleTaskDone} />
           </main>
         </>
       )}
+
+      {/* نوار اکشن موبایل (فقط موبایل) */}
+      <nav
+        aria-label="اکشن‌های سریع"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur-xl border-t border-white/10 px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+      >
+        <div className="grid grid-cols-3 gap-2 max-w-md mx-auto">
+          <button
+            type="button"
+            onClick={() => setCmdOpen(true)}
+            className="flex flex-col items-center gap-0.5 py-1.5 rounded-2xl text-slate-300 hover:text-white active:scale-95 transition-all"
+            aria-label="جستجوی هوشمند"
+          >
+            <Search className="w-5 h-5" />
+            <span className="text-[9px] font-bold">جستجو</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setNewProjectOpen(true)}
+            className="flex flex-col items-center gap-0.5 py-1.5 rounded-2xl text-white bg-gradient-to-l from-indigo-500 to-violet-600 active:scale-95 transition-all shadow-lg shadow-indigo-600/30"
+            aria-label="ساخت پروژه جدید"
+          >
+            <Plus className="w-5 h-5" />
+            <span className="text-[9px] font-bold">پروژه جدید</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openLatestMizito('import')}
+            disabled={projects.length === 0}
+            className="flex flex-col items-center gap-0.5 py-1.5 rounded-2xl text-indigo-200 bg-indigo-500/15 border border-indigo-400/30 disabled:opacity-40 active:scale-95 transition-all"
+            aria-label="ایمپورت آخرین ماه به میزیتو"
+          >
+            <Rocket className="w-5 h-5" />
+            <span className="text-[9px] font-bold">ایمپورت میزیتو</span>
+          </button>
+        </div>
+      </nav>
 
       {newProjectOpen && (
         <NewProjectModal
@@ -1508,6 +1655,9 @@ export function App() {
         onOpenSettings={openSettings}
         onToggleTheme={() => {}}
         onOpenProjectCalendar={(p) => setCalendarProject(p)}
+        onMizitoImportLatest={() => openLatestMizito('import')}
+        onMizitoDownloadLatest={() => openLatestMizito('download')}
+        onMizitoSettingsLatest={() => openLatestMizito('settings')}
       />
       {updateLog && (
         <div
@@ -1522,7 +1672,7 @@ export function App() {
               <h3 className="text-sm font-extrabold text-white">{updateLog.title}</h3>
               <button
                 onClick={() => setUpdateLog(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+                aria-label="بستن" className="p-2 sm:p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
               >
                 <X className="w-4 h-4" />
               </button>
