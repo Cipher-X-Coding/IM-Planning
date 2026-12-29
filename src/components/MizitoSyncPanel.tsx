@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -21,6 +21,7 @@ import {
   fetchMizitoUsers,
   loadMizitoToken,
   loadMizitoUserMap,
+  probeMizitoProxy,
   MizitoIdentity,
   MizitoImportType,
   MizitoRow,
@@ -72,6 +73,11 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
   const [fieldIndexesRaw, setFieldIndexesRaw] = useState('[]');
   const [step, setStep] = useState<Step>('idle');
   const [error, setError] = useState('');
+  const [proxyOk, setProxyOk] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (open) probeMizitoProxy().then(setProxyOk);
+  }, [open]);
 
   const people = useMemo(
     () => Array.from(new Set(rows.map((r) => r.people).filter(Boolean))).sort(),
@@ -97,6 +103,13 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
   const connect = () =>
     guard('connecting', async () => {
       if (!token.trim()) throw new Error('ابتدا توکن را وارد کنید.');
+      const ok = await probeMizitoProxy();
+      setProxyOk(ok);
+      if (!ok) {
+        throw new Error(
+          'پروکسی میزیتو روی سرور فعلی بارگذاری نشده است. بعد از آپدیت حتماً یک بار «npm run dev» را از اول اجرا کنید.'
+        );
+      }
       saveMizitoToken(token);
       const who = await testMizitoConnection();
       setIdentity(who);
@@ -209,6 +222,29 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
               <strong>غیررسمی</strong> وب‌اپ اجرا می‌شود؛ با آپدیت میزیتو ممکن است تغییر کند و طبق شرایط
               میزیتو، استفاده خودکار نیاز به مجوز کتبی آن‌ها دارد.
             </span>
+          </div>
+
+          <div
+            className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-[11px] font-semibold border ${
+              proxyOk === false
+                ? 'bg-rose-500/10 border-rose-400/25 text-rose-200'
+                : proxyOk
+                ? 'bg-emerald-500/10 border-emerald-400/25 text-emerald-300'
+                : 'bg-white/5 border-white/10 text-slate-300'
+            }`}
+          >
+            <span>
+              {proxyOk === null
+                ? 'بررسی پروکسی داخلی...'
+                : proxyOk
+                ? 'پروکسی داخلی میزیتو فعال است'
+                : 'پروکسی داخلی روی این سرور نیست'}
+            </span>
+            {proxyOk === false && (
+              <span className="font-normal text-rose-200/80">
+                سرور dev را کامل ببندید و دوباره «npm run dev» را اجرا کنید
+              </span>
+            )}
           </div>
 
           {/* Token */}
