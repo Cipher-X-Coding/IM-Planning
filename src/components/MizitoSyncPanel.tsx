@@ -16,6 +16,7 @@ import {
   Terminal,
   FileDown,
   Copy,
+  Tag,
 } from 'lucide-react';
 import {
   autoMapAssignees,
@@ -25,6 +26,12 @@ import {
   downloadMizitoWorkbook,
   buildMizitoConsoleImportScript,
   fetchMizitoUsers,
+  fetchMizitoLabels,
+  extractMizitoLabels,
+  autoMapLabels,
+  loadMizitoLabelMap,
+  saveMizitoLabelMap,
+  MizitoLabelRef,
   loadMizitoHost,
   loadMizitoToken,
   MIZITO_CONSOLE_SCRIPT,
@@ -82,8 +89,10 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
   const [importResult, setImportResult] = useState('');
   const [importType, setImportType] = useState<MizitoImportType>('excel');
   const [kanbanDoneList, setKanbanDoneList] = useState('انجام شده');
-  const [labelAssignRaw, setLabelAssignRaw] = useState('{}');
   const [fieldIndexesRaw, setFieldIndexesRaw] = useState('[0, 1, 2, 3, 4, 5]');
+  const [mizitoLabels, setMizitoLabels] = useState<MizitoLabelRef[]>([]);
+  const [labelMap, setLabelMap] = useState<Record<string, string>>(() => loadMizitoLabelMap());
+  const [loadingLabels, setLoadingLabels] = useState(false);
   const [step, setStep] = useState<Step>('idle');
   const [error, setError] = useState('');
   const [proxyOk, setProxyOk] = useState<boolean | null>(null);
@@ -101,7 +110,10 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
         .sort(),
     [rows]
   );
-  const labels = useMemo(() => Array.from(new Set(rows.map((r) => r.label))), [rows]);
+  const labels = useMemo(
+    () => Array.from(new Set(rows.flatMap((r) => splitAssignees(r.label)))).sort(),
+    [rows]
+  );
   const importedAlready = groups.length > 0 && groups.every((g) => g.rows.length && g.rows[0].alreadySynced);
 
   const guard = async (busy: Step, fn: () => Promise<void>) => {
@@ -120,12 +132,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
 
   /** کپی اسکریپت ایمپورت برای اجرا در کنسولِ تب لاگین‌شده میزیتو (مسیر بدون پروکسی) */
   const copyConsoleScript = () => {
-    let labelAssign: Record<string, string> = {};
-    try {
-      labelAssign = JSON.parse(labelAssignRaw || '{}');
-    } catch {
-      labelAssign = {};
-    }
+    const labelAssign = labelMap;
     let fieldIndexes: Record<string, number> | number[] = [];
     try {
       fieldIndexes = JSON.parse(fieldIndexesRaw || '[]');
@@ -165,6 +172,12 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
       const who = await testMizitoConnection();
       setIdentity(who);
       setMizitoUsers(await fetchMizitoUsers());
+      try {
+        const raw = await fetchMizitoLabels();
+        setMizitoLabels(extractMizitoLabels(raw));
+      } catch {
+        /* برچسب‌ها اختیاری‌اند؛ بدون آن‌ها labelAssign خالی می‌ماند */
+      }
       onMessage?.('اتصال به میزیتو برقرار شد.', 'ok');
     });
 
@@ -196,13 +209,8 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
   const runImport = () =>
     guard('importing', async () => {
       if (!contentIds.length) throw new Error('اول فایل را آپلود و پیش‌نمایش بگیرید.');
-      let labelAssign: Record<string, string> = {};
+      const labelAssign = labelMap;
       let fieldIndexes: Record<string, number> | number[] = [];
-      try {
-        labelAssign = JSON.parse(labelAssignRaw || '{}');
-      } catch {
-        throw new Error('«تعیین برچسب‌ها» باید JSON معتبر باشد.');
-      }
       try {
         fieldIndexes = JSON.parse(fieldIndexesRaw || '[]');
       } catch {
@@ -296,62 +304,6 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                 سرور dev را کامل ببندید و دوباره «npm run dev» را اجرا کنید
               </span>
             )}
-          </div>
-
-          {/* مسیر پیشنهادی: ایمپورت مستقیم از کنسول میزیتو (بدون پروکسی) */}
-          <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.08] p-3.5 space-y-2.5">
-            <div className="flex items-center gap-2 text-emerald-300 text-xs font-extrabold">
-              <Terminal className="w-4 h-4" />
-              مسیر پیشنهادی: ایمپورت مستقیم از کنسول میزیتو (بدون پروکسی)
-            </div>
-            <p className="text-[11px] text-emerald-100/80 leading-relaxed">
-              تست کنسول شما نشان داد درخواست‌ها <strong>از داخل تب میزیتو</strong> با وضعیت{' '}
-              <span dir="ltr" className="font-mono text-emerald-300">200</span> برمی‌گردند، اما از بیرون (سرور
-              dev) با <span dir="ltr" className="font-mono text-rose-300">400</span> رد می‌شوند. پس این مسیر
-              هیچ‌کاری با پروکسی ندارد و مستقیم از کنسول تبِ لاگین‌شده میزیتو انجام می‌شود.
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => downloadMizitoWorkbook(rows, consoleExportName)}
-                disabled={!rows.length}
-                className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-[11px] font-extrabold rounded-xl transition-all active:scale-95"
-              >
-                <FileDown className="w-4 h-4" />
-                ۱. دانلود فایل اکسل ({toFaNum(rows.length)} وظیفه)
-              </button>
-              <button
-                type="button"
-                onClick={copyConsoleScript}
-                disabled={!rows.length}
-                className="flex items-center gap-2 px-4 py-2 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 text-emerald-200 border border-emerald-400/30 text-[11px] font-extrabold rounded-xl transition-all active:scale-95"
-              >
-                <Copy className="w-4 h-4" />
-                ۲. کپی اسکریپت ایمپورت
-              </button>
-            </div>
-            <ol className="text-[10px] text-slate-300 leading-loose space-y-0.5">
-              <li>۱. روی «دانلود فایل اکسل» بزنید و فایل را همان‌جا نگه دارید.</li>
-              <li>
-                ۲. به تبِ لاگین‌شده میزیتو (مثل{' '}
-                <span dir="ltr" className="font-mono text-slate-400">office.mizito.ir</span>) بروید، F12 را بزنید و
-                وارد تب Console شوید.
-              </li>
-              <li>۳. اسکریپت کپی‌شده را Paste و Enter بزنید؛ یک دکمه روی صفحه ظاهر می‌شود.</li>
-              <li>۴. روی «انتخاب فایل اکسل» بزنید و همان فایل دانلودی را انتخاب کنید.</li>
-              <li>۵. یک جدول «تعیین اعضا» (و «تعیین برچسب‌ها» در صورت وجود) ظاهر می‌شود؛ هر نقش/برچسب را به عضو/برچسب میزیتو وصل کنید — تطبیق تقریبی خودکار از قبل انتخاب شده را فقط مرور کنید.</li>
-              <li>۶. دکمهٔ سبز «ساخت پروژه و وظایف» را بزنید؛ خروجی هر مرحله در همان پنجرهٔ ایمپورت نمایش داده می‌شود (اگر خطا دیدید، متن آن را بفرستید). بعد از ساخت موفق، پنجره خودش بسته می‌شود و صفحه به‌طور خودکار Refresh می‌شود.</li>
-            </ol>
-            <p className="text-[10px] text-slate-500 leading-relaxed">
-              نگاشت «افراد» داخل خود اسکریپت انجام می‌شود: اول نگاشت‌های دستی همین صفحه، بعد تطبیق تقریبیِ نام‌ها با
-              اعضای فضای کار میزیتو (getUsers). هیچی از فایل شما تغییر نمی‌کند.
-            </p>
-            <div className="text-[10px] leading-relaxed text-amber-200/80 border-t border-amber-400/20 pt-2">
-              <strong>اگر همه حالت‌ها با ۴۰۰ رد شدند:</strong> همان فایل اکسل را دستی توی ویزارد اصلی میزیتو
-              («انتقال اطلاعات از فایل اکسل») آپلود کنید — قالب ستون‌هایش دقیقاً همان قالب نمونه خود میزیتو است.
-              و برای بررسی فنی، بعد از مرحلهٔ پیش‌نمایش (بدون زدن دکمهٔ نهایی) در Network مرورگر، درخواست
-              importPrepare را «Copy as cURL» کنید و بفرستید.
-            </div>
           </div>
 
           {/* Token */}
@@ -454,6 +406,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                     setToken('');
                     setIdentity(null);
                     setMizitoUsers([]);
+                    setMizitoLabels([]);
                     setContentIds([]);
                     setPrepared(null);
                   }}
@@ -519,6 +472,90 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                 </div>
               )}
 
+              {/* تعیین برچسب‌ها (نگاشت تعاملی) */}
+              {labels.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-slate-300">
+                      تعیین برچسب‌ها ({toFaNum(labels.length)} برچسب)
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setLoadingLabels(true);
+                          setError('');
+                          try {
+                            const raw = await fetchMizitoLabels();
+                            setMizitoLabels(extractMizitoLabels(raw));
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'دریافت برچسب‌ها ناموفق بود.');
+                          } finally {
+                            setLoadingLabels(false);
+                          }
+                        }}
+                        className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold text-slate-200 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg transition-all active:scale-95"
+                      >
+                        {loadingLabels ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="w-3.5 h-3.5" />
+                        )}
+                        بروزرسانی لیست
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = { ...labelMap, ...autoMapLabels(labels, mizitoLabels) };
+                          setLabelMap(next);
+                          saveMizitoLabelMap(next);
+                        }}
+                        disabled={mizitoLabels.length === 0}
+                        className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold text-indigo-200 bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/25 rounded-lg transition-all active:scale-95 disabled:opacity-40"
+                      >
+                        <Tag className="w-3.5 h-3.5" />
+                        تشخیص خودکار
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-amber-200/80 leading-relaxed">
+                    این‌ها توکن‌های برچسب داخل ستون «برچسب ها» هستند. هر برچسب را یک‌بار به برچسب میزیتو وصل
+                    کنید؛ انتخاب‌ها ذخیره می‌شوند و دفعه‌های بعد خودشان اعمال می‌شوند. اگر برچسبی وصل نشود،
+                    وظیفه‌هایش بدون برچسب ساخته می‌شوند.
+                  </p>
+                  {mizitoLabels.length === 0 ? (
+                    <p className="text-[10px] text-slate-400 bg-white/[0.03] border border-white/10 rounded-xl px-3 py-2 leading-relaxed">
+                      لیست برچسب‌های میزیتو دریافت نشده است. روی «بروزرسانی لیست» بزنید؛ اگر باز هم خالی ماند،
+                      وظیفه‌ها بدون برچسب ساخته می‌شوند (بعداً در خود میزیتو قابل تنظیم‌اند).
+                    </p>
+                  ) : (
+                    <div className="rounded-2xl border border-white/10 bg-white/[0.03] divide-y divide-white/[0.06] max-h-44 overflow-y-auto">
+                      {labels.map((l) => (
+                        <div key={l} className="px-3.5 py-2 flex items-center justify-between gap-3">
+                          <span className="text-xs font-medium text-slate-200 truncate">{l}</span>
+                          <select
+                            value={labelMap[l] || ''}
+                            onChange={(e) => {
+                              const next = { ...labelMap, [l]: e.target.value };
+                              setLabelMap(next);
+                              saveMizitoLabelMap(next);
+                            }}
+                            className="w-44 px-2.5 py-1.5 text-[11px] border rounded-lg focus:outline-none focus:ring-1"
+                          >
+                            <option value="">هیچکدام</option>
+                            {mizitoLabels.map((it) => (
+                              <option key={it.id} value={it.id}>
+                                {it.title}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* project title */}
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
@@ -541,7 +578,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                 >
                   <span className="flex items-center gap-1.5">
                     <Wrench className="w-3.5 h-3.5" />
-                    تنظیمات ویزارد (importType / برچسب‌ها / ستون‌ها)
+                    تنظیمات ویزارد (نوع انتقال / آدرس API / ستون‌ها)
                   </span>
                   <ChevronDown
                     className={`w-3.5 h-3.5 transition-transform ${advanced ? 'rotate-180' : ''}`}
@@ -579,10 +616,9 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                     <p className="text-[10px] text-slate-500 leading-relaxed">
                       فقط «نوع انتقال» و «آدرس API» را لازم است تنظیم کنید.{' '}
                       <span className="text-slate-400">
-                        labelAssign و fieldIndexes را خالی بگذارید
+                        fieldIndexes را پیش‌فرض (۰ تا ۵) بگذارید
                       </span>{' '}
-                      ({'{}'} و {'[]'})؛ میزیتو خودش ستون‌ها را طبق فایل نمونه و برچسب‌ها را با همان نام
-                      می‌سازد. این دو را فقط وقتی پر کنید که پیش‌نمایش، ستون‌ها را اشتباه تشخیص داده باشد.
+                      مگر اینکه پیش‌نمایش، ستون‌ها را اشتباه تشخیص داده باشد؛ برچسب‌ها با جدول بالا نگاشت می‌شوند.
                     </p>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-300 mb-1">
@@ -609,18 +645,9 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
                         {'curl -X POST ' + apiHost + '/api/workspace/userId -H "content-type: application/json" -H "x-token: <TOKEN>" -d "{}"'}
                       </p>
                     </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                        تعیین برچسب‌ها — labelAssign (اختیاری، خالی بگذارید) برچسب‌ها: {labels.join('، ')}
-                      </label>
-                      <textarea
-                        value={labelAssignRaw}
-                        onChange={(e) => setLabelAssignRaw(e.target.value)}
-                        rows={2}
-                        dir="ltr"
-                        className="w-full px-3 py-2 text-[11px] font-mono border rounded-lg focus:outline-none focus:ring-1"
-                      />
-                    </div>
+                    <p className="text-[10px] text-slate-500 leading-relaxed">
+                      نگاشت برچسب‌ها با همان جدول «تعیین برچسب‌ها»ی بالا انجام و ذخیره می‌شود؛ دستی نیازی نیست.
+                    </p>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-300 mb-1">
                         fieldIndexes (اگر خالی بماند همهٔ ستون‌ها ۰ تا ۵ ارسال می‌شود) — ترتیب ستون‌ها: عنوان، توضیحات، برچسب، افراد، زمان، لیست
@@ -737,6 +764,61 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
               {error}
             </p>
           )}
+
+          {/* مسیر جایگزین: اسکریپت کنسول میزیتو (بدون پروکسی) — بسته بماند؛ فقط وقتی کنسول کار می‌کند لازم است */}
+          <details className="rounded-2xl border border-white/10 bg-white/[0.02]">
+            <summary className="px-4 py-3 flex items-center gap-2 text-[11px] font-bold text-slate-400 hover:text-slate-200 cursor-pointer select-none">
+              <Terminal className="w-4 h-4 text-emerald-400/70 shrink-0" />
+              مسیر جایگزین: اسکریپت کنسول میزیتو (بدون پروکسی)
+              <span className="mr-auto text-[10px] font-normal text-slate-500">
+                فقط وقتی دکمهٔ «ساخت پروژه» بالا کار نکند
+              </span>
+            </summary>
+            <div className="px-4 pb-4 pt-3 border-t border-white/5 space-y-2.5">
+              <p className="text-[10px] text-slate-400 leading-relaxed">
+                خودتان تأیید کردید ایمپورت با دکمهٔ همین صفحه کار می‌کند؛ پس این مسیر را بسته نگه داشته‌ایم و
+                فقط برای مواقع اضطراری (مثلاً ۴۰۰ شدن پروکسی از این کامپیوتر) بازش کنید.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => downloadMizitoWorkbook(rows, consoleExportName)}
+                  disabled={!rows.length}
+                  className="flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-[11px] font-extrabold rounded-xl transition-all active:scale-95"
+                >
+                  <FileDown className="w-4 h-4" />
+                  ۱. دانلود فایل اکسل ({toFaNum(rows.length)} وظیفه)
+                </button>
+                <button
+                  type="button"
+                  onClick={copyConsoleScript}
+                  disabled={!rows.length}
+                  className="flex items-center gap-2 px-4 py-2 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 text-emerald-200 border border-emerald-400/30 text-[11px] font-extrabold rounded-xl transition-all active:scale-95"
+                >
+                  <Copy className="w-4 h-4" />
+                  ۲. کپی اسکریپت ایمپورت
+                </button>
+              </div>
+              <ol className="text-[10px] text-slate-300 leading-loose space-y-0.5">
+                <li>۱. روی «دانلود فایل اکسل» بزنید و فایل را همان‌جا نگه دارید.</li>
+                <li>
+                  ۲. به تبِ لاگین‌شده میزیتو (مثل{' '}
+                  <span dir="ltr" className="font-mono text-slate-400">office.mizito.ir</span>) بروید، F12 را بزنید و
+                  وارد تب Console شوید.
+                </li>
+                <li>۳. اسکریپت کپی‌شده را Paste و Enter بزنید؛ یک پنجرهٔ ایمپورت وسط صفحه ظاهر می‌شود.</li>
+                <li>۴. روی «انتخاب فایل اکسل» بزنید و همان فایل دانلودی را انتخاب کنید.</li>
+                <li>۵. جدول «تعیین اعضا» و «تعیین برچسب‌ها» را مرور کنید؛ تطبیق تقریبی از قبل انتخاب شده است و فقط در صورت نیاز تغییرش دهید.</li>
+                <li>۶. دکمهٔ سبز «ساخت پروژه و وظایف» را بزنید؛ بعد از موفقیت، پنجره خودش بسته و صفحه خودکار Refresh می‌شود.</li>
+              </ol>
+              <div className="text-[10px] leading-relaxed text-amber-200/80 border-t border-amber-400/20 pt-2">
+                <strong>اگر همه حالت‌ها با ۴۰۰ رد شدند:</strong> همان فایل اکسل را دستی توی ویزارد اصلی میزیتو
+                («انتقال اطلاعات از فایل اکسل») آپلود کنید — قالب ستون‌هایش دقیقاً همان قالب نمونه خود میزیتو است.
+                و برای بررسی فنی، بعد از مرحلهٔ پیش‌نمایش (بدون زدن دکمهٔ نهایی) در Network مرورگر، درخواست
+                importPrepare را «Copy as cURL» کنید و بفرستید.
+              </div>
+            </div>
+          </details>
         </div>
       )}
     </div>

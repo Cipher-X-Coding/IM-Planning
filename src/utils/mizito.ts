@@ -133,6 +133,92 @@ export function saveMizitoUserMap(map: Record<string, string>) {
   safeSet(USER_MAP_KEY, JSON.stringify(map));
 }
 
+const LABEL_MAP_KEY = 'im_mizito_label_map_v1';
+
+export function loadMizitoLabelMap(): Record<string, string> {
+  try {
+    const raw = safeGet(LABEL_MAP_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveMizitoLabelMap(map: Record<string, string>) {
+  safeSet(LABEL_MAP_KEY, JSON.stringify(map));
+}
+
+export interface MizitoLabelRef {
+  id: string;
+  title: string;
+}
+
+/**
+ * پاسخ خام labels/getAll را (به هر شکلی که برگردد) به لیست برچسب‌های یکتا تبدیل می‌کند.
+ * همان منطق اسکریپت کنسول: راه‌رفتن بازگشتی روی JSON و برداشتن جفت‌های id+title.
+ */
+export function extractMizitoLabels(raw: unknown): MizitoLabelRef[] {
+  const out: MizitoLabelRef[] = [];
+  const seen = new Set<string>();
+  const walk = (n: unknown, depth: number) => {
+    if (depth > 5 || !n) return;
+    if (Array.isArray(n)) {
+      n.forEach((v) => walk(v, depth + 1));
+      return;
+    }
+    if (typeof n === 'object') {
+      const obj = n as Record<string, unknown>;
+      const id = obj._id || obj.id;
+      const title = obj.title || obj.name || obj.label || obj.text || obj.short_name || obj.shortName;
+      if (typeof id === 'string' && typeof title === 'string') {
+        const t = title.trim();
+        if (t && t.length < 80 && !seen.has(id)) {
+          seen.add(id);
+          out.push({ id, title: t });
+          return;
+        }
+      }
+      Object.keys(obj).forEach((k) => walk(obj[k], depth + 1));
+    }
+  };
+  walk(raw, 0);
+  return out;
+}
+
+/** حدس خودکار نگاشت برچسب فایل -> برچسب میزیتو */
+export function autoMapLabels(
+  fileLabels: string[],
+  labels: MizitoLabelRef[]
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  const norm = (s: string) => normalizeSearchText(s || '').replace(/\s+/g, ' ').trim();
+  for (const label of fileLabels) {
+    const target = norm(label);
+    if (!target) continue;
+    let best: MizitoLabelRef | null = null;
+    let bestScore = 0;
+    for (const it of labels) {
+      const full = norm(it.title);
+      if (!full) continue;
+      let s = 0;
+      if (full === target) s = 100;
+      else if (full.includes(target) || target.includes(full)) s = 70;
+      else {
+        const pt = target.split(' ').filter(Boolean);
+        const ut = full.split(' ').filter(Boolean);
+        const common = pt.filter((x) => ut.includes(x)).length;
+        if (common && common >= Math.ceil(Math.min(pt.length, ut.length) / 2)) s = 30 + common * 10;
+      }
+      if (s > bestScore) {
+        bestScore = s;
+        best = it;
+      }
+    }
+    if (best && bestScore >= 30) map[label] = best.id;
+  }
+  return map;
+}
+
 /** سابقه ایمپورت‌های گروهی (کلید -> زمان و تعداد) */
 function loadSynced(): Record<string, string> {
   try {
