@@ -33,7 +33,7 @@ import {
 import { CATEGORY_LIST } from './data/categories';
 import { addDays, formatJalaliSlash, toFaNum } from './utils/date';
 import { resolveScheduleConflicts } from './utils/scheduler';
-import { findProjectHolidayConflicts, getHolidayName, HolidayConflict } from './data/iranHolidays';
+import { findProjectHolidayConflicts, getHolidayName, HolidayConflict, syncOnlineHolidays } from './data/iranHolidays';
 import { Header } from './components/Header';
 import { ExcelExportView } from './components/ExcelExportView';
 import { NewProjectModal } from './components/NewProjectModal';
@@ -256,6 +256,10 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.classList.add('dark');
+  }, []);
+
+  useEffect(() => {
+    syncOnlineHolidays();
   }, []);
 
   useEffect(() => {

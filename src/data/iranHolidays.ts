@@ -1,6 +1,70 @@
 import { Project, ProjectTask } from '../types';
-import { addDays, formatJalaliMonthDay, formatJalaliSlash } from '../utils/date';
+import { addDays, formatJalaliMonthDay, formatJalaliSlash, gregorianToJalali, todayIso } from '../utils/date';
 import { isMainAnalysisTask, isMainShootTask } from '../utils/scheduler';
+
+const ONLINE_HOLIDAYS_STORAGE_KEY = 'im_online_holidays_v1';
+
+function loadCachedOnlineHolidays(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(ONLINE_HOLIDAYS_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+let cachedOnlineHolidays: Record<string, string> =
+  typeof window !== 'undefined' ? loadCachedOnlineHolidays() : {};
+
+/**
+ * همگام‌سازی آنلاین تعطیلات رسمی (شمسی، قمری و میلادی) هنگام باز شدن برنامه.
+ * در صورت نبود اینترنت یا خطای شبکه، بدون خطا از لیست آفلاین استفاده می‌شود.
+ */
+export async function syncOnlineHolidays(): Promise<number> {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const [y, m, d] = todayIso().split('-').map(Number);
+    const [jy] = gregorianToJalali(y, m, d);
+    const years = [jy, jy + 1];
+    const merged: Record<string, string> = { ...cachedOnlineHolidays };
+    let added = 0;
+
+    for (const yr of years) {
+      try {
+        const res = await fetch(`https://pnldev.com/api/calender?year=${yr}`);
+        if (!res.ok) continue;
+        const data = await res.json();
+        const months = data?.result;
+        if (!months || typeof months !== 'object') continue;
+        for (const mKey of Object.keys(months)) {
+          const days = months[mKey];
+          if (!Array.isArray(days)) continue;
+          for (const item of days) {
+            if (!item?.isHoliday) continue;
+            const mm = String(Number(mKey)).padStart(2, '0');
+            const dd = String(Number(item.day || item.jalaliDay)).padStart(2, '0');
+            if (!mm || !dd || dd === 'NaN') continue;
+            const key = `${yr}/${mm}/${dd}`;
+            const title =
+              (Array.isArray(item.events) && item.events[0]?.title) ||
+              item.event ||
+              'تعطیل رسمی';
+            if (!merged[key]) added++;
+            merged[key] = String(title);
+          }
+        }
+      } catch {
+        // ادامه با سال بعدی یا fallback آفلاین
+      }
+    }
+
+    cachedOnlineHolidays = merged;
+    localStorage.setItem(ONLINE_HOLIDAYS_STORAGE_KEY, JSON.stringify(merged));
+    return added;
+  } catch {
+    return 0;
+  }
+}
 
 /**
  * تعطیلات رسمی ثابت تقویم شمسی ایران (برای همه سال‌ها و کاملاً آفلاین)
@@ -77,6 +141,7 @@ export const FIXED_GREGORIAN_HOLIDAYS: Record<string, string> = {
 
 export function getHolidayName(isoDate: string): string | null {
   const fullJalali = formatJalaliSlash(isoDate);
+  if (cachedOnlineHolidays[fullJalali]) return cachedOnlineHolidays[fullJalali];
   if (YEAR_SPECIFIC_HOLIDAYS[fullJalali]) return YEAR_SPECIFIC_HOLIDAYS[fullJalali];
   const mmddJalali = formatJalaliMonthDay(isoDate);
   if (FIXED_IRAN_HOLIDAYS[mmddJalali]) return FIXED_IRAN_HOLIDAYS[mmddJalali];
