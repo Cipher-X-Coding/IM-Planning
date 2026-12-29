@@ -587,3 +587,265 @@ export function autoMapAssignees(
   }
   return map;
 }
+
+/* ------------------------------------------------------------------ */
+/* مسیر جایگزین: ایمپورت از کنسول تب میزیتو (بدون پروکسی)                */
+/* ------------------------------------------------------------------ */
+/* وقتی سرور خارج از تب میزیتو (مثل پروکسی سرور dev) با HTTP 400 رد می‌شود،
+   اما همان درخواست‌ها از داخل تب لاگین‌شده میزیتو موفق‌اند، راه مطمئن همین
+   مسیر است: دانلود فایل اکسل + اجرای اسکریپت در Console که فایل را انتخاب،
+   آپلود، پیش‌نمایش و در نهایت پروژه را یکجا می‌سازد. */
+
+/** دانلود فایل اکسل میزیتو (همان قالب ۶ ستونی) بدون ارسال به سرور */
+export function downloadMizitoWorkbook(rows: MizitoRow[], fileName: string) {
+  const blob = toWorkbookBlob(rows);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`;
+  a.setAttribute('dir', 'rtl');
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export interface MizitoConsoleImportOptions {
+  projectTitle: string;
+  /** نام‌های distinct مسئولین موجود در ستون «افراد» */
+  people: string[];
+  /** نگاشت دستی (نام -> شناسه کاربر میزیتو)؛ مقادیر خالی نادیده گرفته می‌شود */
+  memberAssign?: Record<string, string>;
+  labelAssign?: Record<string, string>;
+  fieldIndexes?: Record<string, number> | number[];
+  importType?: MizitoImportType;
+  kanbanDoneListTitle?: string;
+}
+
+/**
+ * اسکریپتی خودکفا تولید می‌کند که کاربر در کنسولِ تبِ لاگین‌شده میزیتو
+ * (app.mizito.ir یا office.mizito.ir) پیست می‌کند. اسکریپت:
+ *   ۱) روی صفحه یک دکمه «انتخاب فایل اکسل» می‌گذارد
+ *   ۲) فایل دانلودشده را در /api/content/upload آپلود می‌کند
+ *   ۳) شناسه محتوا را از پاسخ استخراج می‌کند
+ *   ۴) projects.importPrepare را می‌زند (پیش‌نمایش)
+ *   ۵) اعضا را (نگاشت دستی + تطبیق تقریبی با کاربراهای getUsers) تعیین می‌کند
+ *   ۶) با تأیید کاربر، projects.import را می‌زند و پروژه را یکجا می‌سازد
+ * همه درخواست‌ها same-origin و با توکن داخل localStorage تب میزیتو انجام می‌شود.
+ */
+export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions): string {
+  const manualAssign = Object.fromEntries(
+    Object.entries(opts.memberAssign || {}).filter(([, v]) => Boolean(v))
+  );
+  const embedded = {
+    projectTitle: (opts.projectTitle || '').trim() || 'ایمپورت مسترپلن',
+    importType: opts.importType || 'excel',
+    people: opts.people,
+    memberAssign: manualAssign,
+    labelAssign: opts.labelAssign || {},
+    fieldIndexes: opts.fieldIndexes ?? [],
+    kanbanDoneListTitle: opts.kanbanDoneListTitle || '',
+  };
+  const json = JSON.stringify(embedded).replace(/</g, '\\u003c');
+
+  return `(async () => {
+  var OPT = ${json};
+  var TOKEN = '';
+  try { TOKEN = localStorage.token || ''; } catch (e) {}
+  var say = function (m) { console.log('%c[ایمپورت مسترپلن] ' + m, 'color:#7dd3fc;font-weight:bold'); };
+  var fail = function (m, extra) { console.error('%c[ایمپورت مسترپلن] ' + m, 'color:#fda4af;font-weight:bold', extra === undefined ? '' : extra); };
+  if (!TOKEN) { fail('توکن در localStorage این تب نیست؛ مطمئن شوید داخل تب میزیتو (لاگین‌شده) هستید.'); return; }
+
+  var normalize = function (s) {
+    s = String(s || '');
+    s = s.replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/ة/g, 'ه').replace(/ۀ/g, 'ه');
+    s = s.replace(/[\\u0640\\u200c\\u200f\\u2060\\ufeff]/g, '');
+    s = s.replace(/[\\u064b-\\u065f\\u0670]/g, '');
+    s = s.replace(/[۰-۹]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d); });
+    s = s.replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); });
+    return s.toLowerCase().replace(/\\s+/g, ' ').trim();
+  };
+
+  var extractContentId = function (media) {
+    var wanted = ['contentId', 'content_id', '_id', 'id', 'jwt', 'token'];
+    var seen = [];
+    var walk = function (n, d, p) {
+      if (d > 4 || n === null || n === undefined) return;
+      if (typeof n === 'string' || typeof n === 'number') {
+        var last = String(p).split('.').pop() || '';
+        var idx = wanted.indexOf(last);
+        if (idx >= 0) seen.push(idx + ':' + String(n));
+        return;
+      }
+      if (Array.isArray(n)) { n.forEach(function (v, i) { walk(v, d + 1, p + '[' + i + ']'); }); return; }
+      if (typeof n === 'object') {
+        Object.keys(n).forEach(function (k) {
+          if (k === 'access_token') return;
+          walk(n[k], d + 1, p ? p + '.' + k : k);
+        });
+      }
+    };
+    walk(media, 0, '');
+    seen.sort();
+    return seen.length ? seen[0].split(':').slice(1).join(':') : null;
+  };
+
+  var api = async function (path, body) {
+    var r = await fetch('/api/' + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-token': TOKEN },
+      body: JSON.stringify(body || {}),
+    });
+    var t = await r.text();
+    var j = null;
+    try { j = t ? JSON.parse(t) : null; } catch (e) {}
+    return { status: r.status, json: j, text: t };
+  };
+
+  var mapMembers = async function () {
+    var mapped = {};
+    var manual = OPT.memberAssign || {};
+    Object.keys(manual).forEach(function (k) { if (manual[k]) mapped[k] = manual[k]; });
+    var missing = (OPT.people || []).filter(function (p) { return p && !mapped[p]; });
+    if (!missing.length) return mapped;
+    say('دریافت فهرست اعضای فضای کار از میزیتو...');
+    var resp = await api('workspace/getUsers', {});
+    console.log('workspace/getUsers ->', resp.status, resp.text);
+    var d = resp.json, users = [];
+    if (Array.isArray(d)) users = d;
+    else if (d && Array.isArray(d.users)) users = d.users;
+    else if (d && Array.isArray(d.data)) users = d.data;
+    else if (d && d.data && Array.isArray(d.data.users)) users = d.data.users;
+    else if (d && d.workspace && Array.isArray(d.workspace.users)) users = d.workspace.users;
+    if (!users.length) {
+      fail('فهرست اعضا از میزیتو برنگشت؛ اعضا بدون نگاشت ارسال می‌شوند.', String(resp.text).slice(0, 300));
+      return mapped;
+    }
+    var score = function (person, u) {
+      var full = normalize((u.first_name || '') + ' ' + (u.last_name || ''));
+      var t = normalize(person);
+      if (!full || !t) return 0;
+      if (full === t) return 100;
+      if (full.indexOf(t) >= 0 || t.indexOf(full) >= 0) return 70;
+      var pt = t.split(' ').filter(Boolean), ut = full.split(' ').filter(Boolean);
+      var common = pt.filter(function (x) { return ut.indexOf(x) >= 0; }).length;
+      if (common && common >= Math.ceil(Math.min(pt.length, ut.length) / 2)) return 30 + common * 10;
+      return 0;
+    };
+    missing.forEach(function (p) {
+      var best = null, bestScore = 0;
+      users.forEach(function (u) { var s = score(p, u); if (s > bestScore) { bestScore = s; best = u; } });
+      if (best && bestScore >= 30) {
+        mapped[p] = best._id || best.id;
+        say('نگاشت: ' + p + '  <-  ' + ((best.first_name || '') + ' ' + (best.last_name || '')).trim());
+      } else {
+        fail('نگاشت نشد: ' + p + ' (بدون مسئول در میزیتو ساخته می‌شود)');
+      }
+    });
+    return mapped;
+  };
+
+  var host = document.createElement('div');
+  host.dir = 'rtl';
+  host.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483647;background:#0f172a;color:#e2e8f0;border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:14px 16px;font-family:Tahoma,sans-serif;font-size:12px;max-width:360px;box-shadow:0 16px 48px rgba(0,0,0,.55);line-height:2';
+  var title = document.createElement('div');
+  title.textContent = 'ایمپورت مسترپلن به میزیتو';
+  title.style.cssText = 'font-weight:bold;font-size:13px;margin-bottom:4px;color:#a5b4fc';
+  var status = document.createElement('div');
+  status.style.cssText = 'margin-bottom:8px;white-space:pre-line';
+  status.textContent = '۱) همان فایل اکسل دانلودشده از مسترپلن را انتخاب کنید.';
+  var fileLabel = document.createElement('label');
+  fileLabel.textContent = 'انتخاب فایل اکسل';
+  fileLabel.style.cssText = 'display:inline-block;background:#6366f1;color:#fff;border-radius:10px;padding:8px 16px;font-weight:bold;cursor:pointer;font-size:12px;margin-left:6px';
+  var fileInput = document.createElement('input');
+  fileInput.type = 'file';
+  fileInput.accept = '.xlsx,.xls,.csv';
+  fileInput.style.display = 'none';
+  fileLabel.appendChild(fileInput);
+  var confirmBtn = document.createElement('button');
+  confirmBtn.textContent = 'ساخت پروژه و وظایف در میزیتو';
+  confirmBtn.style.cssText = 'display:none;background:#10b981;color:#052e21;border:0;border-radius:10px;padding:9px 16px;font-weight:bold;cursor:pointer;font-family:Tahoma;font-size:12px;margin-left:6px';
+  var cancelBtn = document.createElement('button');
+  cancelBtn.textContent = 'انصراف';
+  cancelBtn.style.cssText = 'background:transparent;color:#94a3b8;border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:8px 14px;cursor:pointer;font-family:Tahoma;font-size:12px';
+  host.appendChild(title); host.appendChild(status); host.appendChild(fileLabel); host.appendChild(confirmBtn); host.appendChild(cancelBtn);
+  document.body.appendChild(host);
+  var close = function () { try { host.remove(); } catch (e) {} };
+  cancelBtn.onclick = function () { say('لغو شد؛ چیزی ساخته نشد.'); close(); };
+
+  var chosen = await new Promise(function (resolve) {
+    fileInput.onchange = function () { resolve(fileInput.files && fileInput.files[0]); };
+  });
+  if (!chosen) { close(); return; }
+
+  say('فایل انتخاب شد: ' + chosen.name + ' (' + chosen.size + ' بایت)');
+  fileLabel.style.display = 'none';
+  status.textContent = '۲) آپلود فایل به میزیتو...';
+
+  var fd = new FormData();
+  fd.append('sendAsFile', 'true');
+  fd.append('upload', chosen, chosen.name);
+  var up = await fetch('/api/content/upload', { method: 'POST', headers: { 'x-token': TOKEN }, body: fd });
+  var upText = await up.text();
+  say('content/upload -> HTTP ' + up.status);
+  console.log('[ایمپورت مسترپلن] پاسخ آپلود:', upText);
+  var media = null;
+  try { media = upText ? JSON.parse(upText) : null; } catch (e) {}
+  if (!up.ok || !media) {
+    status.textContent = 'آپلود ناموفق بود (HTTP ' + up.status + ')\\nمتن پاسخ در کنسول چاپ شد.';
+    status.style.color = '#fda4af';
+    fail('آپلود ناموفق', String(upText).slice(0, 500));
+    return;
+  }
+  var contentId = extractContentId(media);
+  if (!contentId) {
+    status.textContent = 'فایل آپلود شد ولی شناسه محتوا پیدا نشد.\\nپاسخ خام در کنسول چاپ شد.';
+    status.style.color = '#fda4af';
+    fail('contentId پیدا نشد');
+    return;
+  }
+  say('contentId = ' + contentId);
+
+  status.textContent = '۳) پیش‌نمایش ردیف‌ها (importPrepare)...';
+  var prep = await api('projects/importPrepare', { contentId: contentId, importType: OPT.importType });
+  say('projects/importPrepare -> HTTP ' + prep.status);
+  console.log('[ایمپورت مسترپلن] پاسخ پیش‌نمایش:', prep.json || prep.text);
+  if (!(prep.status >= 200 && prep.status < 300)) {
+    status.textContent = 'پیش‌نمایش رد شد (HTTP ' + prep.status + ')\\nمتن پاسخ در کنسول است.';
+    status.style.color = '#fda4af';
+    fail('importPrepare ناموفق', String(prep.text).slice(0, 500));
+    return;
+  }
+
+  var memberAssign = await mapMembers();
+  console.log('[ایمپورت مسترپلن] memberAssign نهایی:', memberAssign);
+
+  status.textContent = '۴) فایل معتبر است.\\nپروژه «' + OPT.projectTitle + '» ساخته شود؟';
+  confirmBtn.style.display = 'inline-block';
+
+  await new Promise(function (resolve) { confirmBtn.onclick = function () { resolve(true); }; });
+
+  confirmBtn.style.display = 'none';
+  cancelBtn.style.display = 'none';
+  confirmBtn.disabled = true;
+  status.textContent = '۵) ساخت پروژه و وظایف...';
+  var imp = await api('projects/import', {
+    contentId: contentId,
+    importType: OPT.importType,
+    projectTitle: OPT.projectTitle,
+    memberAssign: memberAssign,
+    labelAssign: OPT.labelAssign,
+    fieldIndexes: OPT.fieldIndexes,
+    kanbanDoneListTitle: OPT.kanbanDoneListTitle,
+  });
+  say('projects/import -> HTTP ' + imp.status);
+  console.log('[ایمپورت مسترپلن] پاسخ ایمپورت:', imp.json || imp.text);
+  var ok = imp.status >= 200 && imp.status < 300 && imp.json !== false;
+  status.textContent = ok
+    ? 'تمام شد — پروژه در میزیتو ساخته شد.\\nاگر ندیدید، صفحه را Refresh کنید.'
+    : 'میزیتو ساخت پروژه را رد کرد (HTTP ' + imp.status + ').\\nمتن پاسخ در کنسول است.';
+  status.style.color = ok ? '#6ee7b7' : '#fda4af';
+})().catch(function (e) {
+  console.error('%c[ایمپورت مسترپلن] خطای غیرمنتظره:', 'color:#fda4af;font-weight:bold', e);
+});`;
+}
