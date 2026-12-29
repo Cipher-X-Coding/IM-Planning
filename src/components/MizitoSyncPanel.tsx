@@ -17,6 +17,7 @@ import {
   FileDown,
   Copy,
   Tag,
+  Rocket,
 } from 'lucide-react';
 import {
   autoMapAssignees,
@@ -57,6 +58,7 @@ import {
   uploadMizitoWorkbook,
 } from '../utils/mizito';
 import { toFaNum } from '../utils/date';
+import { MizitoImportWizard } from './MizitoImportWizard';
 
 export interface MizitoGroup {
   /** نام پروژه در مسترپلن -> عنوان پروژه در میزیتو */
@@ -77,6 +79,7 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
   const rows = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
   const single = groups.length === 1 ? groups[0].name : '';
   const [open, setOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [token, setToken] = useState(() => loadMizitoToken());
   const [identity, setIdentity] = useState<MizitoIdentity | null>(null);
@@ -115,6 +118,11 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
     [rows]
   );
   const importedAlready = groups.length > 0 && groups.every((g) => g.rows.length && g.rows[0].alreadySynced);
+  const handleWizardConnected = (who: MizitoIdentity, users: MizitoUser[], labels: MizitoLabelRef[]) => {
+    setIdentity(who);
+    setMizitoUsers(users);
+    setMizitoLabels(labels);
+  };
 
   const guard = async (busy: Step, fn: () => Promise<void>) => {
     setError('');
@@ -283,6 +291,52 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
             </span>
           </div>
 
+          {/* دکمهٔ یک‌مرحله‌ای: برای نیروی مبتدی — همهٔ مراحل پشت همین یک دکمه */}
+          <div className="relative overflow-hidden rounded-2xl border border-indigo-400/30 bg-gradient-to-br from-indigo-600/30 via-violet-600/20 to-slate-900 p-4 shadow-lg shadow-indigo-950/30">
+            <div aria-hidden className="pointer-events-none absolute -top-16 -left-16 w-56 h-56 rounded-full bg-indigo-500/20 blur-3xl" />
+            <div aria-hidden className="pointer-events-none absolute -bottom-16 -right-16 w-56 h-56 rounded-full bg-violet-500/20 blur-3xl" />
+            <div className="relative flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-lg shadow-indigo-600/40 flex items-center justify-center shrink-0">
+                  <Rocket className="w-6 h-6 text-white" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-black text-white">ایمپورت یک‌مرحله‌ای به میزیتو</div>
+                  <div className="text-[10px] text-indigo-100/80 mt-0.5 leading-relaxed">
+                    یک دکمه: اتصال، آپلود، پیش‌نمایش و ساخت پروژه و {toFaNum(rows.length)} وظیفه — هیچی لازم نیست کپی شود
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[9px]">
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 font-bold">
+                      {toFaNum(groups.length)} پروژه{groups.length > 1 ? `: ${groups.map((g) => g.name).join('، ')}` : single ? `: ${single}` : ''}
+                    </span>
+                    {importedAlready && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-200 font-bold">
+                        قبلاً ایمپورت شده
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWizardOpen(true)}
+                disabled={rows.length === 0}
+                className="flex items-center gap-2 px-6 py-3 rounded-2xl text-xs font-black text-white bg-gradient-to-l from-indigo-500 to-violet-600 hover:from-indigo-400 hover:to-violet-500 disabled:opacity-40 shadow-lg shadow-indigo-600/40 transition-all active:scale-95 shrink-0"
+              >
+                <Rocket className="w-4 h-4" />
+                شروع ایمپورت
+              </button>
+            </div>
+          </div>
+
+          {/* تنظیمات پیشرفته و مسیر دستی — برای آشناها؛ برای کاربر مبتدی بسته بماند */}
+          <details className="rounded-2xl border border-white/10 bg-white/[0.02]">
+            <summary className="px-4 py-3 flex items-center gap-2 text-[11px] font-bold text-slate-400 hover:text-slate-200 cursor-pointer select-none">
+              <Wrench className="w-4 h-4 text-slate-500 shrink-0" />
+              تنظیمات پیشرفته و مسیر دستی
+              <span className="mr-auto text-[10px] font-normal text-slate-500">برای نیروی مبتدی لازم نیست</span>
+            </summary>
+            <div className="px-4 pb-4 pt-1 space-y-4 border-t border-white/5">
           <div
             className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-[11px] font-semibold border ${
               proxyOk === false
@@ -759,6 +813,9 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
             </>
           )}
 
+            </div>
+          </details>
+
           {error && (
             <p className="text-[11px] font-semibold text-rose-300 bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2">
               {error}
@@ -821,6 +878,16 @@ export const MizitoSyncPanel: React.FC<MizitoSyncPanelProps> = ({ groups, onMess
           </details>
         </div>
       )}
+      <MizitoImportWizard
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        groups={groups}
+        identity={identity}
+        mizitoUsers={mizitoUsers}
+        mizitoLabels={mizitoLabels}
+        onConnected={handleWizardConnected}
+        onMessage={onMessage}
+      />
     </div>
   );
 };
