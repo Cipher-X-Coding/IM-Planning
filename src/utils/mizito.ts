@@ -878,33 +878,214 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
   };
 
 
+  var styleTag = document.createElement('style');
+  styleTag.textContent =
+    '.rm-backdrop{position:fixed;inset:0;z-index:2147483646;background:rgba(2,6,23,.62);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);opacity:0;transition:opacity .4s ease}' +
+    '.rm-backdrop.rm-in{opacity:1}' +
+    '.rm-modal{position:fixed;top:50%;left:50%;transform:translate(-50%,-44%) scale(.95);opacity:0;z-index:2147483647;width:min(580px,calc(100vw - 28px));max-height:88vh;overflow-y:auto;overflow-x:hidden;direction:rtl;text-align:right;color:#e2e8f0;font-family:Vazirmatn,Tahoma,sans-serif;font-size:12.5px;line-height:1.9;background:linear-gradient(168deg,#1e2740 0%,#101a30 45%,#0b1120 100%);border:1px solid rgba(148,163,184,.22);border-radius:22px;box-shadow:0 34px 90px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.07),0 0 110px rgba(99,102,241,.16);transition:transform .5s cubic-bezier(.22,1.35,.36,1),opacity .35s ease}' +
+    '.rm-modal.rm-in{transform:translate(-50%,-50%) scale(1);opacity:1}' +
+    '.rm-topbar{height:4px;background:linear-gradient(90deg,#22d3ee 0%,#818cf8 35%,#a78bfa 65%,#f472b6 100%);border-radius:22px 22px 0 0}' +
+    '.rm-head{display:flex;align-items:center;gap:12px;padding:16px 18px 4px 18px}' +
+    '.rm-badge{flex:0 0 auto;width:52px;height:52px;border-radius:15px;background:linear-gradient(145deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 22px rgba(139,92,246,.45),inset 0 1px 0 rgba(255,255,255,.35)}' +
+    '.rm-titles{flex:1 1 auto;min-width:0}' +
+    '.rm-title{font-size:15px;font-weight:800;color:#f1f5f9;letter-spacing:-.2px}' +
+    '.rm-sub{font-size:11px;color:#94a3b8;margin-top:1px}' +
+    '.rm-x{flex:0 0 auto;width:32px;height:32px;border-radius:10px;border:1px solid rgba(148,163,184,.25);background:rgba(148,163,184,.08);color:#94a3b8;font-size:15px;cursor:pointer;transition:all .2s}' +
+    '.rm-x:hover{background:rgba(244,63,94,.18);color:#fda4af;border-color:rgba(244,63,94,.4)}' +
+    '.rm-steps{display:flex;align-items:center;gap:4px;padding:10px 18px 2px 18px}' +
+    '.rm-step{display:flex;align-items:center;gap:6px;min-width:0}' +
+    '.rm-dot{flex:0 0 auto;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;color:#a5b4fc;background:rgba(99,102,241,.16);border:1px solid rgba(129,140,248,.4);transition:all .3s}' +
+    '.rm-lbl{font-size:10px;color:#cbd5e1;white-space:nowrap}' +
+    '.rm-line{flex:1 1 auto;height:2px;border-radius:2px;background:rgba(148,163,184,.18);min-width:6px;transition:background .35s}' +
+    '.rm-line-done{background:linear-gradient(90deg,#34d399,#22d3ee)}' +
+    '.rm-step.rm-active .rm-dot{background:linear-gradient(145deg,#6366f1,#8b5cf6);color:#fff;border-color:transparent;box-shadow:0 0 0 4px rgba(129,140,248,.22);animation:rmPulse 1.6s ease-in-out infinite}' +
+    '.rm-step.rm-active .rm-lbl{color:#e0e7ff;font-weight:700}' +
+    '.rm-step.rm-done .rm-dot{background:#10b981;border-color:transparent;color:#052e21}' +
+    '.rm-step.rm-done .rm-lbl{color:#6ee7b7}' +
+    '.rm-step.rm-error .rm-dot{background:#f43f5e;border-color:transparent;color:#fff;animation:none}' +
+    '.rm-pad{padding:10px 18px 12px 18px}' +
+    '.rm-dz{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;border:1.6px dashed rgba(129,140,248,.45);border-radius:16px;background:radial-gradient(120% 140% at 50% 0%,rgba(99,102,241,.14) 0%,rgba(99,102,241,.03) 60%,transparent 100%);padding:20px 14px;cursor:pointer;transition:all .25s;margin-bottom:8px}' +
+    '.rm-dz:hover{border-color:#818cf8;background:radial-gradient(120% 140% at 50% 0%,rgba(99,102,241,.22) 0%,rgba(99,102,241,.06) 60%,transparent 100%);box-shadow:0 0 32px rgba(99,102,241,.22)}' +
+    '.rm-dz-t{font-size:13px;font-weight:800;color:#e0e7ff}' +
+    '.rm-dz-s{font-size:10.5px;color:#94a3b8}' +
+    '.rm-chip{display:flex;align-items:center;gap:10px;border:1px solid rgba(52,211,153,.4);background:rgba(16,185,129,.1);border-radius:14px;padding:10px 12px;margin-bottom:8px}' +
+    '.rm-chip-ic{font-size:22px}' +
+    '.rm-chip-meta{min-width:0;flex:1 1 auto}' +
+    '.rm-chip-name{font-size:12px;font-weight:700;color:#d1fae5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '.rm-chip-size{font-size:10px;color:#6ee7b7}' +
+    '.rm-chip-ok{flex:0 0 auto;width:26px;height:26px;border-radius:50%;background:#10b981;color:#052e21;font-weight:900;display:flex;align-items:center;justify-content:center;font-size:14px}' +
+    '.rm-map{margin-bottom:6px}' +
+    '.rm-map select{width:100%}' +
+    '.rm-status{display:flex;align-items:center;gap:8px;margin-top:8px;border-radius:12px;background:rgba(148,163,184,.07);border:1px solid rgba(148,163,184,.12);padding:8px 12px}' +
+    '.rm-status-txt{white-space:pre-line;color:#cbd5e1}' +
+    '.rm-pulse{flex:0 0 auto;width:10px;height:10px;border-radius:50%;background:#38bdf8;box-shadow:0 0 0 0 rgba(56,189,248,.6);animation:rmPulseDot 1.5s ease-out infinite}' +
+    '.rm-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid rgba(148,163,184,.14);padding:10px 18px 14px 18px}' +
+    '.rm-brand{font-size:10.5px;color:#64748b;letter-spacing:.4px}' +
+    '.rm-brand b{color:#a5b4fc;font-weight:800}' +
+    '.rm-brand span{color:#38bdf8}' +
+    '.rm-actions{display:flex;align-items:center;gap:8px}' +
+    '.rm-btn{font-family:inherit;font-size:12px;font-weight:800;border-radius:12px;padding:9px 18px;cursor:pointer;border:0;transition:all .2s}' +
+    '.rm-ghost{background:transparent;color:#94a3b8;border:1px solid rgba(148,163,184,.3)}' +
+    '.rm-ghost:hover{color:#e2e8f0;border-color:rgba(226,232,240,.45)}' +
+    '.rm-go{background:linear-gradient(145deg,#10b981,#34d399);color:#052e21;box-shadow:0 10px 26px rgba(16,185,129,.35),inset 0 1px 0 rgba(255,255,255,.5)}' +
+    '.rm-go:hover{transform:translateY(-1px);box-shadow:0 14px 32px rgba(16,185,129,.45),inset 0 1px 0 rgba(255,255,255,.5)}' +
+    '.rm-go:disabled{opacity:.55;cursor:default;transform:none}' +
+    '.rm-hidden{display:none !important}' +
+    '.rm-success{display:flex;flex-direction:column;align-items:center;gap:10px;padding:26px 18px 30px 18px;text-align:center}' +
+    '.rm-ok-title{font-size:17px;font-weight:900;color:#f0fdf4;margin-top:2px}' +
+    '.rm-ok-sub{font-size:12px;color:#a7f3d0}' +
+    '.rm-ok-note{font-size:11px;color:#94a3b8;margin-top:4px}' +
+    '.rm-ok-note b{color:#e2e8f0}' +
+    '.rm-track{width:220px;height:6px;border-radius:99px;background:rgba(148,163,184,.15);overflow:hidden}' +
+    '.rm-fill{height:100%;width:100%;border-radius:99px;background:linear-gradient(90deg,#34d399,#22d3ee);transition:width .08s linear}' +
+    '.rm-okring{animation:rmPop .7s cubic-bezier(.22,1.6,.36,1) both}' +
+    '@keyframes rmPop{0%{transform:scale(.3);opacity:0}60%{transform:scale(1.18)}100%{transform:scale(1);opacity:1}}' +
+    '@keyframes rmPulse{0%,100%{box-shadow:0 0 0 4px rgba(129,140,248,.22)}50%{box-shadow:0 0 0 7px rgba(129,140,248,.1)}}' +
+    '@keyframes rmPulseDot{0%{box-shadow:0 0 0 0 rgba(56,189,248,.55)}70%{box-shadow:0 0 0 7px rgba(56,189,248,0)}100%{box-shadow:0 0 0 0 rgba(56,189,248,0)}}';
+  document.head.appendChild(styleTag);
+
+  var backdrop = document.createElement('div');
+  backdrop.className = 'rm-backdrop';
+  document.body.appendChild(backdrop);
+
   var host = document.createElement('div');
   host.dir = 'rtl';
-  host.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483647;background:#0f172a;color:#e2e8f0;border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:14px 16px;font-family:Tahoma,sans-serif;font-size:12px;max-width:430px;max-height:92vh;overflow-y:auto;box-shadow:0 16px 48px rgba(0,0,0,.55);line-height:2';
-  var title = document.createElement('div');
-  title.textContent = 'ایمپورت مسترپلن به میزیتو';
-  title.style.cssText = 'font-weight:bold;font-size:13px;margin-bottom:4px;color:#a5b4fc';
-  var status = document.createElement('div');
-  status.style.cssText = 'margin-bottom:8px;white-space:pre-line';
-  status.textContent = '۱) همان فایل اکسل دانلودشده از مسترپلن را انتخاب کنید.';
+  host.className = 'rm-modal';
+
+  var topbar = document.createElement('div');
+  topbar.className = 'rm-topbar';
+  host.appendChild(topbar);
+
+  var head = document.createElement('div');
+  head.className = 'rm-head';
+  head.innerHTML = '<div class="rm-badge"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4.2" width="14" height="16.8" rx="2.6"/><path d="M9 4a2 2 0 0 1 6 0"/><path d="M9.6 13.2l1.9 1.9 3.6-4.2"/></svg></div>' +
+    '<div class="rm-titles"><div class="rm-title">ایمپورت مسترپلن به میزیتو</div><div class="rm-sub">فایل اکسل خروجی مسترپلن را در همین صفحه به پروژهٔ میزیتو تبدیل کنید</div></div>' +
+    '<button type="button" class="rm-x" aria-label="بستن">✕</button>';
+  host.appendChild(head);
+
+  var CHECK_SVG = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="#052e21" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
+  var stepsRow = document.createElement('div');
+  stepsRow.className = 'rm-steps';
+  var stepDefs = ['فایل', 'آپلود', 'پیش‌نمایش', 'تطبیق اعضا', 'ساخت'];
+  var stepEls = [];
+  stepDefs.forEach(function (lbl, i) {
+    var st = document.createElement('div');
+    st.className = 'rm-step';
+    st.innerHTML = '<span class="rm-dot">' + (i + 1) + '</span><span class="rm-lbl">' + lbl + '</span>';
+    stepsRow.appendChild(st);
+    stepEls.push(st);
+    if (i < stepDefs.length - 1) { var line = document.createElement('div'); line.className = 'rm-line'; stepsRow.appendChild(line); }
+  });
+  host.appendChild(stepsRow);
+  var setStep = function (n) {
+    stepEls.forEach(function (st, i) {
+      var dot = st.querySelector('.rm-dot');
+      st.classList.toggle('rm-done', i < n - 1);
+      st.classList.toggle('rm-active', i === n - 1);
+      st.classList.toggle('rm-error', false);
+      if (i < n - 1) dot.innerHTML = CHECK_SVG; else dot.textContent = String(i + 1);
+    });
+    var lines = stepsRow.querySelectorAll('.rm-line');
+    for (var li = 0; li < lines.length; li++) lines[li].classList.toggle('rm-line-done', li < n - 1);
+  };
+  var markStepError = function (n) {
+    var st = stepEls[n - 1];
+    if (!st) return;
+    st.classList.remove('rm-active');
+    st.classList.add('rm-error');
+    st.querySelector('.rm-dot').textContent = '!';
+  };
+
+  var bodyMain = document.createElement('div');
+  bodyMain.className = 'rm-pad';
+
   var fileLabel = document.createElement('label');
-  fileLabel.textContent = 'انتخاب فایل اکسل';
-  fileLabel.style.cssText = 'display:inline-block;background:#6366f1;color:#fff;border-radius:10px;padding:8px 16px;font-weight:bold;cursor:pointer;font-size:12px;margin-left:6px';
+  fileLabel.className = 'rm-dz';
+  fileLabel.innerHTML = '<svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#c7d2fe" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4"/><path d="M7.5 8.5L12 4l4.5 4.5"/><path d="M4 16v3.2A1.8 1.8 0 0 0 5.8 21h12.4a1.8 1.8 0 0 0 1.8-1.8V16"/></svg><span class="rm-dz-t">انتخاب فایل اکسل مسترپلن</span><span class="rm-dz-s">فایلی با پسوند .xlsx یا .csv انتخاب کنید</span>';
   var fileInput = document.createElement('input');
   fileInput.type = 'file';
   fileInput.accept = '.xlsx,.xls,.csv';
-  fileInput.style.display = 'none';
+  fileInput.className = 'rm-hidden';
   fileLabel.appendChild(fileInput);
-  var confirmBtn = document.createElement('button');
-  confirmBtn.textContent = 'ساخت پروژه و وظایف در میزیتو';
-  confirmBtn.style.cssText = 'display:none;background:#10b981;color:#052e21;border:0;border-radius:10px;padding:9px 16px;font-weight:bold;cursor:pointer;font-family:Tahoma;font-size:12px;margin-left:6px';
+  bodyMain.appendChild(fileLabel);
+
+  var fileChip = document.createElement('div');
+  fileChip.className = 'rm-chip rm-hidden';
+  bodyMain.appendChild(fileChip);
+
+  var mapWrap = document.createElement('div');
+  mapWrap.className = 'rm-map';
+  bodyMain.appendChild(mapWrap);
+
+  var statusRow = document.createElement('div');
+  statusRow.className = 'rm-status';
+  statusRow.innerHTML = '<span class="rm-pulse"></span><span class="rm-status-txt">آماده‌اید؛ فایل را انتخاب کنید.</span>';
+  var status = statusRow.querySelector('.rm-status-txt');
+  bodyMain.appendChild(statusRow);
+  host.appendChild(bodyMain);
+
+  var footer = document.createElement('div');
+  footer.className = 'rm-foot';
+  footer.innerHTML = '<div class="rm-brand"><b>مسترپلن</b> <span>✕</span> میزیتو</div>';
+  var actions = document.createElement('div');
+  actions.className = 'rm-actions';
   var cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'rm-btn rm-ghost';
   cancelBtn.textContent = 'انصراف';
-  cancelBtn.style.cssText = 'background:transparent;color:#94a3b8;border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:8px 14px;cursor:pointer;font-family:Tahoma;font-size:12px';
-  host.appendChild(title); host.appendChild(status); host.appendChild(fileLabel); host.appendChild(confirmBtn); host.appendChild(cancelBtn);
+  var confirmBtn = document.createElement('button');
+  confirmBtn.type = 'button';
+  confirmBtn.className = 'rm-btn rm-go rm-hidden';
+  confirmBtn.textContent = 'ساخت پروژه و وظایف در میزیتو';
+  actions.appendChild(cancelBtn); actions.appendChild(confirmBtn);
+  footer.appendChild(actions);
+  host.appendChild(footer);
+
+  var successView = document.createElement('div');
+  successView.className = 'rm-success rm-hidden';
+  successView.innerHTML = '<div class="rm-okring"><svg viewBox="0 0 64 64" width="92" height="92"><circle cx="32" cy="32" r="27" fill="rgba(16,185,129,.13)" stroke="#34d399" stroke-width="3.2"/><path d="M20.5 33.2l7.6 7.6L43.8 24" fill="none" stroke="#34d399" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
+    '<div class="rm-ok-title">پروژه با موفقیت ساخته شد 🎉</div>' +
+    '<div class="rm-ok-sub">«' + String(OPT.projectTitle || '') + '» به میزیتو اضافه شد</div>' +
+    '<div class="rm-ok-note">در حال بازگشت به میزیتو… <b class="rm-cd">۳</b></div>' +
+    '<div class="rm-track"><div class="rm-fill"></div></div>' +
+    '<button type="button" class="rm-btn rm-go rm-now">همین حالا برمی‌گردم</button>';
+  host.appendChild(successView);
+
   document.body.appendChild(host);
-  var close = function () { try { host.remove(); } catch (e) {} };
+  setTimeout(function () { backdrop.classList.add('rm-in'); host.classList.add('rm-in'); }, 24);
+
+  var close = function () {
+    try { backdrop.remove(); host.remove(); styleTag.remove(); } catch (e) {}
+  };
+  head.querySelector('.rm-x').onclick = function () { say('لغو شد؛ چیزی ساخته نشد.'); close(); };
   cancelBtn.onclick = function () { say('لغو شد؛ چیزی ساخته نشد.'); close(); };
+  setStep(1);
+
+  var showSuccess = function () {
+    setStep(5);
+    bodyMain.classList.add('rm-hidden');
+    footer.classList.add('rm-hidden');
+    successView.classList.remove('rm-hidden');
+    var cdEl = successView.querySelector('.rm-cd');
+    var fill = successView.querySelector('.rm-fill');
+    var btnNow = successView.querySelector('.rm-now');
+    var total = 3400, start = Date.now(), timer = null;
+    var leave = function () {
+      if (timer) clearInterval(timer);
+      close();
+      try { window.location.reload(); } catch (e) {}
+    };
+    var tick = function () {
+      var remain = Math.max(0, total - (Date.now() - start));
+      var secs = Math.ceil(remain / 1000);
+      if (cdEl) cdEl.textContent = secs >= 3 ? '۳' : secs === 2 ? '۲' : secs === 1 ? '۱' : '۰';
+      if (fill) fill.style.width = Math.max(0, Math.round(100 * remain / total)) + '%';
+      if (remain <= 0) leave();
+    };
+    timer = setInterval(tick, 40);
+    if (btnNow) btnNow.onclick = leave;
+    tick();
+  };
 
   var chosen = await new Promise(function (resolve) {
     fileInput.onchange = function () { resolve(fileInput.files && fileInput.files[0]); };
@@ -912,8 +1093,11 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
   if (!chosen) { close(); return; }
 
   say('فایل انتخاب شد: ' + chosen.name + ' (' + chosen.size + ' بایت)');
-  fileLabel.style.display = 'none';
-  status.textContent = '۲) آپلود فایل به میزیتو...';
+  fileLabel.classList.add('rm-hidden');
+  fileChip.innerHTML = '<span class="rm-chip-ic">📄</span><span class="rm-chip-meta"><span class="rm-chip-name">' + chosen.name + '</span><span class="rm-chip-size">' + Math.max(1, Math.round(chosen.size / 1024)) + ' کیلوبایت</span></span><span class="rm-chip-ok">✓</span>';
+  fileChip.classList.remove('rm-hidden');
+  setStep(2);
+  status.textContent = 'در حال آپلود فایل به میزیتو…';
 
   var fd = new FormData();
   fd.append('sendAsFile', 'true');
@@ -925,6 +1109,7 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
   var media = null;
   try { media = upText ? JSON.parse(upText) : null; } catch (e) {}
   if (!up.ok || !media) {
+    markStepError(2);
     status.textContent = 'آپلود ناموفق بود (HTTP ' + up.status + ')\\nمتن پاسخ در کنسول چاپ شد.';
     status.style.color = '#fda4af';
     fail('آپلود ناموفق', String(upText).slice(0, 500));
@@ -939,7 +1124,8 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
   }
   say('contentId = ' + contentId);
 
-  status.textContent = '۳) پیش‌نمایش ردیف‌ها (importPrepare)...';
+  setStep(3);
+  status.textContent = 'در حال دریافت پیش‌نمایش ردیف‌ها (importPrepare)…';
   var importTypeCandidates = [OPT.importType, 'excel', 'xlsx', 'xls', 'csv', 'EXCEL', '__omit__']
     .filter(function (v, i, a) { return a.indexOf(v) === i; });
   var prep = null, workingImportType = OPT.importType;
@@ -952,6 +1138,7 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
     if (attempt.status >= 200 && attempt.status < 300) { workingImportType = it === '__omit__' ? '' : it; break; }
   }
   if (!prep || !(prep.status >= 200 && prep.status < 300)) {
+    markStepError(3);
     status.textContent = 'پیش‌نمایش رد شد (HTTP ' + (prep && prep.status) + ')\\nهمه حالت‌های importType تست شد؛ متن کنسول را بفرستید.';
     status.style.color = '#fda4af';
     fail('importPrepare ناموفق (همه حالت‌ها)', String(prep && prep.text).slice(0, 500));
@@ -987,17 +1174,18 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
   });
 
   var peopleUI = makeMappingTable('تعیین اعضا (نقش ← عضو)', filePeople, userOptions, autoPeople);
-  host.appendChild(peopleUI.wrap);
+  mapWrap.appendChild(peopleUI.wrap);
   var labelsUI = null;
   if (fileLabels.length && mizitoLabels.length) {
     labelsUI = makeMappingTable('تعیین برچسب‌ها', fileLabels, mizitoLabels, autoLabels);
-    host.appendChild(labelsUI.wrap);
+    mapWrap.appendChild(labelsUI.wrap);
   } else if (fileLabels.length) {
     say('برچسب‌های میزیتو دریافت نشد؛ وظیفه‌ها بدون برچسب می‌روند (یا بعداً دستی تنظیم کنید).');
   }
 
-  status.textContent = '۴) اعضا/برچسب‌ها را تطبیق دهید، بعد پروژه را بسازید.';
-  confirmBtn.style.display = 'inline-block';
+  setStep(4);
+  status.textContent = 'اعضا و برچسب‌ها را تطبیق دهید، سپس «ساخت پروژه» را بزنید.';
+  confirmBtn.classList.remove('rm-hidden');
 
   await new Promise(function (resolve) { confirmBtn.onclick = function () { resolve(true); }; });
 
@@ -1009,10 +1197,11 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
   console.log('[ایمپورت مسترپلن] labelAssign نهایی:', labelAssign);
 
 
-  confirmBtn.style.display = 'none';
-  cancelBtn.style.display = 'none';
+  confirmBtn.classList.add('rm-hidden');
+  cancelBtn.classList.add('rm-hidden');
   confirmBtn.disabled = true;
-  status.textContent = '۵) ساخت پروژه و وظایف...';
+  setStep(5);
+  status.textContent = 'در حال ساخت پروژه و وظایف…';
   var fieldIndexes =
     !OPT.fieldIndexes || (Array.isArray(OPT.fieldIndexes) && OPT.fieldIndexes.length === 0)
       ? [0, 1, 2, 3, 4, 5]
@@ -1030,10 +1219,15 @@ export function buildMizitoConsoleImportScript(opts: MizitoConsoleImportOptions)
   say('projects/import -> HTTP ' + imp.status);
   console.log('[ایمپورت مسترپلن] پاسخ ایمپورت:', imp.json || imp.text);
   var ok = imp.status >= 200 && imp.status < 300 && imp.json !== false;
-  status.textContent = ok
-    ? 'تمام شد — پروژه در میزیتو ساخته شد.\\nاگر ندیدید، صفحه را Refresh کنید.'
-    : 'میزیتو ساخت پروژه را رد کرد (HTTP ' + imp.status + ').\\nمتن پاسخ در کنسول است.';
-  status.style.color = ok ? '#6ee7b7' : '#fda4af';
+  if (ok) {
+    showSuccess();
+  } else {
+    markStepError(5);
+    status.textContent = 'میزیتو ساخت پروژه را رد کرد (HTTP ' + imp.status + ').\\nمتن پاسخ در کنسول است.';
+    status.style.color = '#fda4af';
+    cancelBtn.textContent = 'بستن';
+    cancelBtn.classList.remove('rm-hidden');
+  }
 })().catch(function (e) {
   console.error('%c[ایمپورت مسترپلن] خطای غیرمنتظره:', 'color:#fda4af;font-weight:bold', e);
 });`;
