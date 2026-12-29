@@ -43,6 +43,51 @@ function systemUpdaterPlugin(): Plugin {
         }
       })
 
+      server.middlewares.use('/api/mizito/call', async (req, res) => {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        if (req.method !== 'POST') {
+          res.statusCode = 405
+          res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
+          return
+        }
+        try {
+          const chunks: Buffer[] = []
+          for await (const chunk of req) chunks.push(chunk as Buffer)
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf-8') || '{}')
+          const method = String(body.method || '')
+          const token = String(body.token || '')
+          if (!/^[A-Za-z]+\.[A-Za-z]+$/.test(method)) {
+            res.statusCode = 400
+            res.end(JSON.stringify({ ok: false, error: 'invalid method name' }))
+            return
+          }
+          if (!token) {
+            res.statusCode = 400
+            res.end(JSON.stringify({ ok: false, error: 'missing token' }))
+            return
+          }
+          const upstream = await fetch(`https://app.mizito.ir/api/${method}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-token': token,
+            },
+            body: JSON.stringify(body.payload ?? {}),
+          })
+          const text = await upstream.text()
+          res.statusCode = upstream.status
+          res.end(text)
+        } catch (err) {
+          res.statusCode = 502
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: err instanceof Error ? err.message : 'خطا در ارتباط با میزیتو',
+            })
+          )
+        }
+      })
+
       server.middlewares.use('/api/system/apply-update', (req, res) => {
         if (req.method !== 'POST') {
           res.statusCode = 405

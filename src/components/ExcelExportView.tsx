@@ -4,6 +4,8 @@ import { ArrowLeftRight, Download, FileSpreadsheet, Search, X } from 'lucide-rea
 import { Project } from '../types';
 import { CATEGORIES } from '../data/categories';
 import { addDays, formatJalaliSlash, toFaNum } from '../utils/date';
+import { buildMizitoRows, downloadMizitoCsv } from '../utils/mizito';
+import { MizitoSyncPanel } from './MizitoSyncPanel';
 
 interface ExcelExportViewProps {
   projects: Project[];
@@ -78,6 +80,19 @@ export const ExcelExportView: React.FC<ExcelExportViewProps> = ({
     );
   }, [rows, search]);
 
+  const mizitoRows = useMemo(() => {
+    const list =
+      selectedProjectId === 'all' ? projects : projects.filter((p) => p.id === selectedProjectId);
+    return list.flatMap((p) => buildMizitoRows(p));
+  }, [projects, selectedProjectId]);
+
+  const exportBaseName =
+    selectedProjectId === 'all'
+      ? 'mizito-all-projects'
+      : `mizito-${
+          projects.find((p) => p.id === selectedProjectId)?.name.replace(/\s+/g, '-') || 'project'
+        }`;
+
   const handleDownloadExcel = () => {
     const sheetData = rows.map((r) => ({
       عنوان: r.title,
@@ -141,8 +156,19 @@ export const ExcelExportView: React.FC<ExcelExportViewProps> = ({
             <Download className="w-4 h-4" />
             <span>دانلود اکسل (.xlsx)</span>
           </button>
+
+          <button
+            onClick={() => downloadMizitoCsv(mizitoRows, exportBaseName)}
+            disabled={!mizitoRows.length}
+            className="flex items-center gap-2 px-4 py-2 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/25 disabled:opacity-40 text-sky-200 text-xs sm:text-sm font-bold rounded-xl transition-all active:scale-95"
+          >
+            <Download className="w-4 h-4" />
+            <span>CSV قالب میزیتو</span>
+          </button>
         </div>
       </div>
+
+      <MizitoSyncPanel rows={mizitoRows} fileName={exportBaseName} />
 
       {/* Tasks List */}
       <div className="bg-slate-900/55 backdrop-blur-2xl border border-white/10 rounded-3xl overflow-hidden">
