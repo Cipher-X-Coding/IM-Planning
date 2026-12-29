@@ -5,6 +5,7 @@ import { PROJECT_COLORS } from '../data/categories';
 import {
   JALALI_MONTHS,
   addDays,
+  formatJalaliSlash,
   gregorianToJalali,
   jalaliToGregorianIso,
   toFaNum,
@@ -43,6 +44,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
   const [reelsPerSlide, setReelsPerSlide] = useState(3);
   const [addFourDays, setAddFourDays] = useState(false);
   const [color, setColor] = useState(PROJECT_COLORS[0]);
+  const [startMode, setStartMode] = useState<'normal' | 'shoot' | 'publish'>('normal');
 
   const maxDayInMonth = jMonth <= 6 ? 31 : jMonth <= 11 ? 30 : 29;
   const safeJDay = Math.min(jDay, maxDayInMonth);
@@ -54,15 +56,41 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
     isSlideContent(n, reelsPerSlide)
   );
 
+  const isShootTask = (title: string, category: string) =>
+    category === 'shoot' &&
+    title.includes('جلسه ضبط') &&
+    !title.includes('یادآوری') &&
+    !title.includes('فیدبک') &&
+    !title.includes('هماهنگی') &&
+    !title.includes('آماده');
+
+  const shootOffsets = (selectedPkg?.tasks || [])
+    .filter((t) => isShootTask(t.title, t.category))
+    .map((t) => t.dayOffset);
+  const firstShootOffset = shootOffsets.length > 0 ? Math.min(...shootOffsets) : 5;
+
+  const publishOffsets = (selectedPkg?.tasks || [])
+    .filter((t) => t.category === 'publish')
+    .map((t) => t.dayOffset);
+  const firstPublishOffset = publishOffsets.length > 0 ? Math.min(...publishOffsets) : 11;
+
+  const anchorOffset = startMode === 'shoot' ? firstShootOffset : startMode === 'publish' ? firstPublishOffset : 0;
+  const anchorIso = jalaliToGregorianIso(jYear, jMonth, safeJDay);
+  const computedStart =
+    startMode === 'normal'
+      ? addFourDays
+        ? addDays(anchorIso, 4)
+        : anchorIso
+      : addDays(anchorIso, -anchorOffset);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !packageId) return;
-    const baseStart = jalaliToGregorianIso(jYear, jMonth, safeJDay);
     onCreate({
       name: name.trim(),
       client: client.trim() || name.trim(),
       packageId,
-      startDate: addFourDays ? addDays(baseStart, 4) : baseStart,
+      startDate: computedStart,
       monthNumber: Math.max(1, Number(monthNumber) || 1),
       reelsPerSlide: Math.max(1, Number(reelsPerSlide) || 3),
       color,
@@ -164,7 +192,40 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              تاریخ شروع (شمسی - روز ۰)
+              روش شروع پروژه
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'normal', label: 'شروع نرمال', hint: 'روز ۰ = ارسال تقویم' },
+                  { id: 'shoot', label: 'از تاریخ ضبط اول', hint: 'مبدأ = اولین جلسه ضبط' },
+                  { id: 'publish', label: 'از تاریخ انتشار اول', hint: 'مبدأ = اولین انتشار' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setStartMode(opt.id)}
+                  className={`px-2 py-2 rounded-xl border text-[11px] font-bold leading-tight transition-colors ${
+                    startMode === opt.id
+                      ? 'bg-blue-600/25 border-blue-500/60 text-blue-200'
+                      : 'bg-slate-800/70 border-slate-700 text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  {opt.label}
+                  <span className="block text-[9px] font-normal opacity-75 mt-0.5">{opt.hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              {startMode === 'normal'
+                ? 'تاریخ شروع (شمسی - روز ۰)'
+                : startMode === 'shoot'
+                ? 'تاریخ اولین جلسه ضبط (شمسی)'
+                : 'تاریخ اولین انتشار محتوا (شمسی)'}
             </label>
             <div className="grid grid-cols-3 gap-2">
               <select
@@ -201,6 +262,18 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
                 ))}
               </select>
             </div>
+            <div className="mt-2 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-700 text-[11px] text-slate-300 space-y-1">
+              <div className="flex items-center justify-between">
+                <span>تاریخ شروع برنامه (روز ۰):</span>
+                <span className="font-bold text-white">{formatJalaliSlash(computedStart)}</span>
+              </div>
+              {startMode !== 'normal' && (
+                <div className="flex items-center justify-between">
+                  <span>{startMode === 'shoot' ? 'اولین جلسه ضبط:' : 'اولین انتشار:'}</span>
+                  <span className="font-bold text-blue-300">{formatJalaliSlash(anchorIso)}</span>
+                </div>
+              )}
+            </div>
           </div>
 
           <div>
@@ -234,20 +307,22 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({
             </div>
           </div>
 
-          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-800/80 border border-slate-700 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={addFourDays}
-              onChange={(e) => setAddFourDays(e.target.checked)}
-              className="mt-0.5 w-4 h-4 rounded accent-blue-500 cursor-pointer"
-            />
-            <span className="text-xs font-semibold text-slate-200 leading-relaxed">
-              افزودن ۴ روز به شروع پروژه
-              <span className="block text-[11px] font-normal text-slate-400">
-                تاریخ شروع پروژه ۴ روز جلوتر می‌رود تا سناریونویسی از روز پنجم آغاز شود.
+          {startMode === 'normal' && (
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-800/80 border border-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={addFourDays}
+                onChange={(e) => setAddFourDays(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded accent-blue-500 cursor-pointer"
+              />
+              <span className="text-xs font-semibold text-slate-200 leading-relaxed">
+                افزودن ۴ روز به شروع پروژه
+                <span className="block text-[11px] font-normal text-slate-400">
+                  تاریخ شروع پروژه ۴ روز جلوتر می‌رود تا سناریونویسی از روز پنجم آغاز شود.
+                </span>
               </span>
-            </span>
-          </label>
+            </label>
+          )}
 
           <div className="flex items-center justify-end gap-2 pt-3">
             <button
