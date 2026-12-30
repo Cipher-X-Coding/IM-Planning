@@ -260,6 +260,58 @@ export function resetMizitoConnection() {
 /* ------------------------------------------------------------------ */
 
 /** پاسخ خطا را به پیام قابل‌فهم تبدیل می‌کند */
+const stripHtml = (s: string) =>
+  String(s || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** پروکسی (vite/electron) بدنهٔ غیرJSON بالادست را داخل JSON می‌پیچد:
+ *  { ok:false, upstreamStatus, upstreamType, upstreamUrl, error, body } */
+interface MizitoProxyWrap {
+  ok?: boolean;
+  upstreamStatus?: number;
+  upstreamType?: string;
+  upstreamUrl?: string;
+  error?: string;
+  body?: string;
+}
+
+function unwrapProxyPayload(text: string): MizitoProxyWrap | null {
+  try {
+    const p = text ? (JSON.parse(text) as MizitoProxyWrap) : null;
+    if (
+      p &&
+      typeof p === 'object' &&
+      ('upstreamStatus' in p || 'upstreamUrl' in p) &&
+      ('body' in p || 'error' in p)
+    ) {
+      return p;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** استخراج «دلیل واقعی» بالادست از بسته‌بندی پروکسی (یا بدنهٔ خام) */
+function upstreamSnippet(text: string): string | null {
+  const wrapped = unwrapProxyPayload(text);
+  if (wrapped) {
+    const parts: string[] = [];
+    parts.push(
+      `بالادست HTTP ${wrapped.upstreamStatus ?? '?'}${wrapped.upstreamType ? ` · ${wrapped.upstreamType}` : ''}`
+    );
+    const detail = stripHtml(String(wrapped.body || '')).slice(0, 260) || wrapped.error;
+    if (detail) parts.push(detail);
+    if (wrapped.upstreamUrl) parts.push(wrapped.upstreamUrl);
+    return parts.join(' — ');
+  }
+  const raw = stripHtml(text).slice(0, 200);
+  return raw || null;
+}
+
 function describeHttpError(res: Response, text: string): string {
   let parsed: { error?: string; body?: string; upstreamStatus?: number; upstreamUrl?: string } | null =
     null;
@@ -278,32 +330,32 @@ function describeHttpError(res: Response, text: string): string {
       .join(' ');
   }
   if (res.status === 502) {
+    const up = upstreamSnippet(text);
     return [
       'ارتباط این کامپیوتر با میزیتو برقرار نشد.',
       'اینترنت، فیلترشکن/پراکسی یا آنتی‌ویروس را بررسی کنید (سرور dev باید بتواند به app.mizito.ir وصل شود).',
       parsed?.error ? `جزئیات: ${parsed.error}` : '',
+      up ? `پاسخ بالادست: ${up}` : '',
     ]
       .filter(Boolean)
       .join(' ');
   }
   if (res.status === 400) {
-    const looksHtml = /<\s*(html|!doctype|head|body)/i.test(text || '');
-    const snippet = looksHtml
-      ? `متن پاسخ (HTML): ${String(text || '')
-          .replace(/<[^>]*>/g, ' ')
-          .replace(/\s+/g, ' ')
-          .slice(0, 140)
-          .trim()}`
-      : parsed?.body
-        ? `متن پاسخ: ${String(parsed.body).slice(0, 200)}`
-        : '';
-    return [
-      'میزیتو درخواست را با ۴۰۰ رد کرد (یعنی به سرور رسید ولی شکل درخواست را نپذیرفت).',
-      'در «تنظیمات سیستم ← توکن میزیتو» آدرس سرور را عوض کنید (app ↔ office) یا «تشخیص خودکار» را بزنید؛ یا توکن را دوباره و بدون فاصله/گیومه Paste کنید.',
-      snippet,
-    ]
-      .filter(Boolean)
-      .join(' ');
+    const up = upstreamSnippet(text);
+    const authHint = /token|auth|session|login|مجوز|نشست/i.test(
+      String(parsed?.body || text || '')
+    )
+      ? 'به‌نظر می‌رسد توکن منقضی/نامعتبر است.'
+      : '';
+    const lines = [
+      'میزیتو درخواست را با ۴۰۰ رد کرد (هر دو سرور و با/بدون User-Agent کروم امتحان شد).',
+      authHint ||
+        '۱) «تست اتصال» را در «تنظیمات سیستم ← توکن میزیتو» بزنید؛ اگر قرمز بود توکن را تازه بگیرید (copy(localStorage.token) از office.mizito.ir).',
+      '۲) اگر «تست اتصال» سبز است ولی این خطا باقی است، احتمالاً contentId فایل آپلودشده دیگر معتبر نیست — یک بار دیگر دکمهٔ ایمپورت را بزنید تا فایل دوباره آپلود شود.',
+      '۳) «تشخیص خودکار سرور» را بزنید؛ اگر یک ردیف ✅ شد همان هاست ذخیره می‌شود.',
+    ];
+    if (up) lines.push(`پاسخ بالادست: ${up}`);
+    return lines.filter(Boolean).join(' ');
   }
   if (res.status === 401) {
     return 'توکن میزیتو منقضی یا نامعتبر است؛ از office.mizito.ir دوباره copy(localStorage.token) را بگیرید.';
@@ -403,6 +455,16 @@ async function mizitoCall<T = unknown>(
       const text = await res.text();
       if (!res.ok) {
         lastError = new Error(describeHttpError(res, text));
+        console.info(
+          '[mizito]',
+          method,
+          '→',
+          host,
+          '→ HTTP',
+          res.status,
+          '—',
+          stripHtml(unwrapProxyPayload(text)?.body || text).slice(0, 140)
+        );
         // 4xx/5xx از لبهٔ میزیتو => سرور/هدر محتمل؛ بعدی را امتحان کن
         if ([400, 401, 403, 404, 502, 503].includes(res.status)) continue;
         throw lastError;
@@ -650,6 +712,14 @@ export async function uploadMizitoWorkbook(rows: MizitoRow[], fileName: string):
     }
     if (!res.ok) {
       lastError = new Error(describeHttpError(res, text));
+      console.info(
+        '[mizito] upload →',
+        host,
+        '→ HTTP',
+        res.status,
+        '—',
+        stripHtml(unwrapProxyPayload(text)?.body || text).slice(0, 140)
+      );
       if ([400, 401, 403, 404, 502, 503].includes(res.status)) continue;
       throw lastError;
     }
