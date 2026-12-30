@@ -43,7 +43,14 @@ import { Header } from './components/Header';
 import { ExcelExportView } from './components/ExcelExportView';
 import { MizitoMonthModal } from './components/MizitoMonthModal';
 import { MizitoImportWizard } from './components/MizitoImportWizard';
-import { buildMizitoRows, loadImportHistory, projectImportKey } from './utils/mizito';
+import {
+  buildMizitoRows,
+  loadImportHistory,
+  loadMizitoToken,
+  projectImportKey,
+  saveMizitoToken,
+  testMizitoConnection,
+} from './utils/mizito';
 import { NewProjectModal } from './components/NewProjectModal';
 import { ContentCalendarModal } from './components/ContentCalendarModal';
 import { ToastContainer, ToastItem } from './components/Toast';
@@ -93,6 +100,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [botTokenInput, setBotTokenInput] = useState(() => loadBotToken());
+  const [mizitoTokenInput, setMizitoTokenInput] = useState(() => loadMizitoToken());
+  const [mizitoTesting, setMizitoTesting] = useState(false);
   const [calendarCaptionInput, setCalendarCaptionInput] = useState(() => loadCalendarCaption());
   const [deleteConfirmProject, setDeleteConfirmProject] = useState<Project | null>(null);
 
@@ -565,6 +574,31 @@ export function App() {
         ? `ماه ${toFaNum(nextMonthNum)} پروژه «${project.name}» ساخته شد (${toFaNum(adjustedCount)} جلسه جابه‌جا شد).`
         : `ماه ${toFaNum(nextMonthNum)} پروژه «${project.name}» ساخته شد.`
     );
+  };
+
+  const testMizitoToken = async () => {
+    const value = mizitoTokenInput.trim();
+    if (!value) {
+      showToast('ابتدا توکن را وارد کنید.', 'error');
+      return;
+    }
+    // همیشه اول همان چیزی که در فرم است ذخیره می‌شود تا تست روی همان اجرا شود
+    saveMizitoToken(value);
+    setMizitoTesting(true);
+    try {
+      const me = await testMizitoConnection();
+      const ws = me?.workspaces?.find((w) => w.active)?.title || me?.workspaces?.[0]?.title;
+      showToast(`اتصال به میزیتو برقرار شد${ws ? ` — ${ws}` : '.'}`, 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error && err.message
+          ? `اتصال برقرار نشد: ${err.message}`
+          : 'اتصال برقرار نشد؛ توکن را بررسی کنید.',
+        'error'
+      );
+    } finally {
+      setMizitoTesting(false);
+    }
   };
 
   const handleShiftTask = (
@@ -1210,6 +1244,46 @@ export function App() {
 
               <div className="pt-4 border-t border-white/10">
                 <label className="block text-xs font-extrabold text-white mb-1.5">
+                  توکن میزیتو (ایمپورت مستقیم)
+                </label>
+                <input
+                  type="password"
+                  value={mizitoTokenInput}
+                  onChange={(e) => setMizitoTokenInput(e.target.value)}
+                  placeholder="از کنسول مرورگر: copy(localStorage.token)"
+                  className="w-full px-3 py-2 text-sm font-mono border rounded-xl"
+                  dir="ltr"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
+                  توکن فقط روی همین سیستم (localStorage) ذخیره می‌شود و داخل بکاپ JSON نیست؛ روی سیستم تازه باید دوباره وارد یا <strong className="text-slate-200">«تست اتصال»</strong> کنید. با «پاک کردن توکن»، اپلیکیشن دیگر خودکار وارد بخش ایمپورت نمی‌شود.
+                </p>
+                <div className="flex items-center gap-2 mt-2">
+                  <button
+                    type="button"
+                    onClick={testMizitoToken}
+                    disabled={mizitoTesting || !mizitoTokenInput.trim()}
+                    className="px-3 py-1.5 text-[11px] font-bold text-indigo-200 bg-indigo-500/15 hover:bg-indigo-500/25 disabled:opacity-50 border border-indigo-400/30 rounded-lg transition-colors"
+                  >
+                    {mizitoTesting ? 'در حال اتصال…' : 'تست اتصال'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMizitoTokenInput('');
+                      saveMizitoToken('');
+                      showToast('توکن میزیتو از این سیستم پاک شد.', 'info');
+                    }}
+                    className="px-3 py-1.5 text-[11px] font-bold text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-400/25 rounded-lg transition-colors"
+                  >
+                    پاک کردن توکن
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-white/10">
+                <label className="block text-xs font-extrabold text-white mb-1.5">
                   قالب کپشن تقویم محتوایی (تلگرام)
                 </label>
                 <textarea
@@ -1234,6 +1308,7 @@ export function App() {
                 <button
                   onClick={() => {
                     saveBotToken(botTokenInput.trim());
+                    saveMizitoToken(mizitoTokenInput.trim());
                     saveCalendarCaption(calendarCaptionInput);
                     saveDefaultAssignees(defaultAssigneesInput);
                     setProjects((prev) =>
