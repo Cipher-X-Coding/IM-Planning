@@ -666,10 +666,14 @@ function extractContentId(media: unknown): string {
   walk(media, 0, '');
   candidates.sort((a, b) => Number(a.split(':')[0]) - Number(b.split(':')[0]));
   const jwtHit = candidates[0]?.split(':').slice(1).join(':');
-  if (jwtHit) return jwtHit;
+  if (jwtHit) {
+    console.info('[mizito] contentId ← JWT', jwtHasContentKey(jwtHit) ? '(دارای کلید content)' : '(بدون کلید content)', `len=${jwtHit.length}`);
+    return jwtHit;
+  }
   seen.sort();
   const hit = seen[0]?.split(':').slice(1).join(':');
   if (!hit) throw new Error('شناسه فایل در پاسخ آپلود پیدا نشد (ساختار پاسخ عوض شده است).');
+  console.info('[mizito] contentId ← شناسهٔ خام (fallback)', `len=${hit.length}`);
   return hit;
 }
 
@@ -726,6 +730,9 @@ export async function uploadMizitoWorkbook(rows: MizitoRow[], fileName: string):
     if (host !== saved) {
       saveMizitoHost(host);
       console.info('[mizito] آپلود از طریق', host, 'موفق شد؛ ذخیره شد.');
+    }
+    if (media && typeof media === 'object') {
+      console.info('[mizito] آپلود ✅ ← کلیدهای پاسخ:', Object.keys(media as Record<string, unknown>).slice(0, 16).join(', '));
     }
     return { contentId: extractContentId(media), raw: media };
   }
