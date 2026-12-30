@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeftRight, CheckCircle2, ListChecks, Search, X } from 'lucide-react';
+import { ArrowLeftRight, ListChecks, Search, X } from 'lucide-react';
 import { Project } from '../types';
 import { CATEGORIES } from '../data/categories';
 import { addDays, formatJalaliSlash, toFaNum } from '../utils/date';
@@ -12,13 +12,16 @@ interface ExcelExportViewProps {
     deltaDays: number,
     moveRelated: boolean
   ) => void;
-  onToggleTaskDone: (projectId: string, taskId: string) => void;
+  onBulkShiftTasks: (
+    selections: { projectId: string; taskId: string }[],
+    deltaDays: number
+  ) => void;
 }
 
 export const ExcelExportView: React.FC<ExcelExportViewProps> = ({
   projects,
   onShiftTask,
-  onToggleTaskDone,
+  onBulkShiftTasks,
 }) => {
   const [selectedProjectId, setSelectedProjectId] = useState<string>(
     projects[0]?.id || 'all'
@@ -47,8 +50,6 @@ export const ExcelExportView: React.FC<ExcelExportViewProps> = ({
       tag: string;
       category: keyof typeof CATEGORIES;
       assignee: string;
-      status: string;
-      done: boolean;
       dayOffset: number;
     }[] = [];
 
@@ -67,8 +68,6 @@ export const ExcelExportView: React.FC<ExcelExportViewProps> = ({
           tag: cat.shortLabel,
           category: t.category,
           assignee: t.assignee || '',
-          status: t.done ? 'انجام شده' : 'در انتظار انجام',
-          done: t.done,
           dayOffset: t.dayOffset,
         });
       }
@@ -131,20 +130,14 @@ export const ExcelExportView: React.FC<ExcelExportViewProps> = ({
       return next;
     });
 
-  const bulkDone = () => {
-    const byKey = new Map(rows.map((r) => [r.key, r]));
-    selected.forEach((k) => {
-      const r = byKey.get(k);
-      if (r && !r.done) onToggleTaskDone(r.projectId, r.taskId);
-    });
-    setSelected(new Set());
-  };
   const bulkShift = () => {
     const byKey = new Map(rows.map((r) => [r.key, r]));
+    const selections: { projectId: string; taskId: string }[] = [];
     selected.forEach((k) => {
       const r = byKey.get(k);
-      if (r) onShiftTask(r.projectId, r.taskId, 1, false);
+      if (r) selections.push({ projectId: r.projectId, taskId: r.taskId });
     });
+    if (selections.length > 0) onBulkShiftTasks(selections, 1);
     setSelected(new Set());
   };
 
@@ -224,19 +217,11 @@ export const ExcelExportView: React.FC<ExcelExportViewProps> = ({
             <span className="font-bold text-indigo-200">{toFaNum(selected.size)} وظیفه انتخاب شد</span>
             <button
               type="button"
-              onClick={bulkDone}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-emerald-200 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 transition-all"
-            >
-              <CheckCircle2 className="w-3 h-3" />
-              علامت انجام شد
-            </button>
-            <button
-              type="button"
               onClick={bulkShift}
               className="flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/25 transition-all"
             >
               <ArrowLeftRight className="w-3 h-3" />
-              +۱ روز
+              +۱ روز (با وظایف مرتبط)
             </button>
             <button
               type="button"
@@ -290,7 +275,6 @@ export const ExcelExportView: React.FC<ExcelExportViewProps> = ({
                               {r.assignee}
                             </span>
                           )}
-                          {r.done && <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />}
                         </div>
 
                         <div className="flex items-center gap-2.5 shrink-0">

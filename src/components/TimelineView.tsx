@@ -1,12 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { Project, ProjectTask, TaskCategory } from '../types';
 import { CATEGORIES, CATEGORY_LIST } from '../data/categories';
 import { addDays, formatJalaliShort, toFaNum, todayIso } from '../utils/date';
 
 interface TimelineViewProps {
   projects: Project[];
-  onToggleTask: (projectId: string, taskId: string) => void;
   onEditTask: (projectId: string, task: ProjectTask) => void;
   onAddTask: (projectId: string, dayOffset?: number) => void;
   onDeleteProject: (projectId: string) => void;
@@ -14,7 +13,6 @@ interface TimelineViewProps {
 
 export const TimelineView: React.FC<TimelineViewProps> = ({
   projects,
-  onToggleTask,
   onEditTask,
   onAddTask,
   onDeleteProject,
@@ -122,9 +120,6 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             </thead>
             <tbody>
               {projects.map((project) => {
-                const total = project.tasks.length;
-                const done = project.tasks.filter((t) => t.done).length;
-                const pct = total > 0 ? Math.round((done / total) * 100) : 0;
 
                 const byDay = new Map<number, ProjectTask[]>();
                 for (const t of project.tasks) {
@@ -152,22 +147,6 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                               {project.client} · پکیج {project.packageName}
                             </div>
                           </div>
-                        </div>
-                      </div>
-
-                      {/* Progress Bar */}
-                      <div className="mt-3">
-                        <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
-                          <span>پیشرفت</span>
-                          <span className="font-semibold text-slate-700">
-                            {toFaNum(done)} / {toFaNum(total)} ({toFaNum(pct)}٪)
-                          </span>
-                        </div>
-                        <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                          <div
-                            className="h-full rounded-full transition-all duration-300"
-                            style={{ width: `${pct}%`, backgroundColor: project.color }}
-                          />
                         </div>
                       </div>
 
@@ -213,42 +192,15 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                               return (
                                 <div
                                   key={task.id}
-                                  className={`group rounded-lg border px-2 py-1.5 text-[11px] leading-snug transition-all cursor-pointer ${
-                                    task.done
-                                      ? 'bg-slate-50 border-slate-200 text-slate-400 line-through'
-                                      : `${cat.bg} ${cat.border} ${cat.text} hover:shadow-sm`
-                                  }`}
+                                  className={`group rounded-lg border px-2 py-1.5 text-[11px] leading-snug transition-all cursor-pointer ${cat.bg} ${cat.border} ${cat.text} hover:shadow-sm`}
                                   onClick={() => onEditTask(project.id, task)}
                                 >
-                                  <div className="flex items-start gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onToggleTask(project.id, task.id);
-                                      }}
-                                      className={`mt-0.5 w-3.5 h-3.5 rounded flex items-center justify-center shrink-0 border transition-colors ${
-                                        task.done
-                                          ? 'bg-emerald-500 border-emerald-500 text-white'
-                                          : 'bg-white border-slate-300 hover:border-indigo-500'
-                                      }`}
-                                      title={task.done ? 'علامت به عنوان انجام نشده' : 'علامت به عنوان انجام شده'}
-                                    >
-                                      {task.done && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
-                                    </button>
-                                    <div className="min-w-0 flex-1">
-                                      <span className="font-medium break-words block">{task.title}</span>
-                                      <span
-                                        className={`inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded text-[9px] font-semibold ${
-                                          task.done
-                                            ? 'bg-slate-200/70 text-slate-500'
-                                            : 'bg-white/80 text-current border border-current/15'
-                                        }`}
-                                      >
-                                        <span className={`w-1.5 h-1.5 rounded-full ${task.done ? 'bg-slate-400' : cat.dot}`} />
-                                        {cat.shortLabel}
-                                      </span>
-                                    </div>
+                                  <div className="min-w-0">
+                                    <span className="font-medium break-words block">{task.title}</span>
+                                    <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded text-[9px] font-semibold bg-white/80 text-current border border-current/15">
+                                      <span className={`w-1.5 h-1.5 rounded-full ${cat.dot}`} />
+                                      {cat.shortLabel}
+                                    </span>
                                   </div>
                                 </div>
                               );
