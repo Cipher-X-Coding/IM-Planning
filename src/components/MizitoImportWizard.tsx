@@ -383,15 +383,25 @@ export const MizitoImportWizard: React.FC<MizitoImportWizardProps> = ({
                   <CheckCircle2 className="w-4 h-4" />
                   متصل به میزیتو
                 </div>
-                <button
-                  type="button"
-                  onClick={refreshLists}
-                  disabled={loadingLists}
-                  className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 hover:text-slate-200"
-                >
-                  {loadingLists ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
-                  بروزرسانی لیست اعضا/برچسب‌ها
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStep('connect')}
+                    className="flex items-center gap-1.5 text-[10px] font-bold text-indigo-300 hover:text-indigo-100"
+                    title="بازگشت به مرحلهٔ وارد کردن توکن"
+                  >
+                    تغییر توکن
+                  </button>
+                  <button
+                    type="button"
+                    onClick={refreshLists}
+                    disabled={loadingLists}
+                    className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 hover:text-slate-200"
+                  >
+                    {loadingLists ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                    بروزرسانی لیست اعضا/برچسب‌ها
+                  </button>
+                </div>
               </div>
 
               {loadingLists && users.length === 0 && (
