@@ -1365,17 +1365,21 @@ export function App() {
                   </p>
                   {probeReport && (
                     <div className="mt-2 rounded-xl border border-white/10 bg-black/25 p-2.5 space-y-1">
-                      {probeReport.results.map((r, i) => (
+                      {probeReport.results.map((r, i) => {
+                        const isControl = r.label.startsWith('GET ');
+                        const ok = r.json && r.status === 200;
+                        return (
                         <div key={i} className="flex items-center gap-2 text-[10px]">
-                          <span aria-hidden>{r.json && r.status === 200 ? '✅' : r.status === 0 ? '⛔' : '❌'}</span>
-                          <span className="text-slate-300 flex-1 min-w-0 truncate" title={r.label}>
+                          <span aria-hidden>{ok ? '✅' : r.status === 0 ? '⛔' : isControl ? 'ℹ️' : '❌'}</span>
+                          <span className={`${isControl ? 'text-slate-500' : 'text-slate-300'} flex-1 min-w-0 truncate`} title={isControl ? `${r.label} — ردیف کنترل: بدون توکن فرستاده می‌شود؛ نتیجه‌اش هیچ چیزی دربارهٔ اتصال توکن نمی‌گوید و نادیده گرفته می‌شود.` : r.label}>
                             {r.label}
                           </span>
                           <span className="font-mono text-slate-500 shrink-0" dir="ltr">
                             {r.status === 0 ? 'خطای شبکه' : `HTTP ${r.status}${r.json ? ' ·JSON' : ''}`}
                           </span>
                         </div>
-                      ))}
+                        );
+                      })}
                       {probeReport.workingUrl ? (
                         <p className="text-[10px] font-bold text-emerald-300 pt-1">
                           سرور سازگار پیدا شد و ذخیره شد ✅
