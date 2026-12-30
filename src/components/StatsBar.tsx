@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, FolderKanban, ListTodo, TrendingUp } from 'lucide-react';
+import { FolderKanban, ListTodo } from 'lucide-react';
 import { Project } from '../types';
 import { toFaNum } from '../utils/date';
 
@@ -9,11 +9,6 @@ interface StatsBarProps {
 
 export const StatsBar: React.FC<StatsBarProps> = ({ projects }) => {
   const totalTasks = projects.reduce((sum, p) => sum + p.tasks.length, 0);
-  const doneTasks = projects.reduce(
-    (sum, p) => sum + p.tasks.filter((t) => t.done).length,
-    0
-  );
-  const pct = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
 
   const cards = [
     {
@@ -28,22 +23,10 @@ export const StatsBar: React.FC<StatsBarProps> = ({ projects }) => {
       icon: <ListTodo className="w-5 h-5 text-sky-600" />,
       bg: 'bg-sky-50',
     },
-    {
-      label: 'انجام شده',
-      value: toFaNum(doneTasks),
-      icon: <CheckCircle2 className="w-5 h-5 text-emerald-600" />,
-      bg: 'bg-emerald-50',
-    },
-    {
-      label: 'درصد پیشرفت',
-      value: `${toFaNum(pct)}٪`,
-      icon: <TrendingUp className="w-5 h-5 text-amber-600" />,
-      bg: 'bg-amber-50',
-    },
   ];
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+    <div className="grid grid-cols-2 lg:grid-cols-2 gap-3 sm:gap-4 max-w-2xl">
       {cards.map((c) => (
         <div
           key={c.label}

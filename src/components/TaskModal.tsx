@@ -21,7 +21,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [title, setTitle] = useState(task?.title || '');
   const [dayOffset, setDayOffset] = useState(task?.dayOffset ?? defaultDayOffset);
   const [category, setCategory] = useState<TaskCategory>(task?.category || 'edit');
-  const [done, setDone] = useState(task?.done || false);
   const [assignee, setAssignee] = useState(task?.assignee || '');
   const [notes, setNotes] = useState(task?.notes || '');
 
@@ -32,7 +31,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       title: title.trim(),
       dayOffset: Math.max(0, Number(dayOffset) || 0),
       category,
-      done,
       assignee: assignee.trim() || undefined,
       notes: notes.trim() || undefined,
     });
@@ -126,15 +124,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             />
           </div>
 
-          <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={done}
-              onChange={(e) => setDone(e.target.checked)}
-              className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-            />
-            این وظیفه انجام شده است
-          </label>
 
           <div className="flex items-center justify-between pt-2">
             {task && onDelete ? (

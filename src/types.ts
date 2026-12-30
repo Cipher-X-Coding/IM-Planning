@@ -43,7 +43,6 @@ export interface ProjectTask {
   dayOffset: number;
   title: string;
   category: TaskCategory;
-  done: boolean;
   assignee?: string;
   notes?: string;
 }

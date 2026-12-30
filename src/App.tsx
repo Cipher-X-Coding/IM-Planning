@@ -37,6 +37,7 @@ import {
 import { CATEGORY_LIST, CATEGORIES } from './data/categories';
 import { addDays, formatJalaliSlash, toFaNum } from './utils/date';
 import { resolveScheduleConflicts } from './utils/scheduler';
+import { applyShift, ShiftSelection } from './utils/shiftEngine';
 import { findProjectHolidayConflicts, getHolidayName, HolidayConflict, syncOnlineHolidays } from './data/iranHolidays';
 import { Header } from './components/Header';
 import { ExcelExportView } from './components/ExcelExportView';
@@ -47,38 +48,6 @@ import { NewProjectModal } from './components/NewProjectModal';
 import { ContentCalendarModal } from './components/ContentCalendarModal';
 import { ToastContainer, ToastItem } from './components/Toast';
 import { CommandPalette } from './components/CommandPalette';
-
-const MonthProgressRing: React.FC<{ done: number; total: number }> = ({ done, total }) => {
-  const pct = total > 0 ? done / total : 0;
-  const R = 10;
-  const C = 2 * Math.PI * R;
-  return (
-    <svg
-      width="26"
-      height="26"
-      viewBox="0 0 26 26"
-      className="shrink-0"
-      role="img"
-      aria-label={`${done} از ${total} وظیفه انجام شده`}
-    >
-      <title>{`${done} از ${total} وظیفه انجام شده`}</title>
-      <circle cx="13" cy="13" r={R} stroke="rgba(148,163,184,.22)" strokeWidth="3.4" fill="none" />
-      <circle
-        cx="13"
-        cy="13"
-        r={R}
-        stroke="#34d399"
-        strokeWidth="3.4"
-        fill="none"
-        strokeLinecap="round"
-        strokeDasharray={C}
-        strokeDashoffset={C * (1 - pct)}
-        transform="rotate(-90 13 13)"
-        style={{ transition: 'stroke-dashoffset .6s ease' }}
-      />
-    </svg>
-  );
-};
 
 const ASSIGNEE_TASK_TYPES: { key: string; label: string; cat: TaskCategory }[] = [
   { key: 'ارسال تقویم محتوایی', label: 'ارسال تقویم محتوایی', cat: 'calendar' },
@@ -127,7 +96,7 @@ export function App() {
   const [calendarCaptionInput, setCalendarCaptionInput] = useState(() => loadCalendarCaption());
   const [deleteConfirmProject, setDeleteConfirmProject] = useState<Project | null>(null);
 
-  /** دانلود اکسل خوانا (عنوان/تاریخ/تگ/مسئول/وضعیت) — فقط همین ماه */
+  /** دانلود اکسل خوانا (عنوان/تاریخ/تگ/مسئول) — فقط همین ماه */
   const downloadReadableExcel = (p: Project) => {
     const sheetData = [...p.tasks]
       .sort((a, b) => a.dayOffset - b.dayOffset)
@@ -138,12 +107,11 @@ export function App() {
           'تاریخ شمسی': formatJalaliSlash(addDays(p.startDate, t.dayOffset)),
           تگ: cat.shortLabel,
           مسئول: t.assignee || 'تعیین نشده',
-          وضعیت: t.done ? 'انجام شده' : 'در انتظار انجام',
         };
       });
     const ws = XLSX.utils.json_to_sheet(sheetData);
     ws['!views'] = [{ rightToLeft: true }];
-    ws['!cols'] = [{ wch: 40 }, { wch: 15 }, { wch: 12 }, { wch: 22 }, { wch: 16 }];
+    ws['!cols'] = [{ wch: 40 }, { wch: 15 }, { wch: 12 }, { wch: 22 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'وظایف');
     XLSX.writeFile(wb, `mizito-${p.name.replace(/\s+/g, '-')}-ماه-${p.monthNumber || 1}.xlsx`);
@@ -529,16 +497,6 @@ export function App() {
     );
   };
 
-  const handleToggleTaskDone = (projectId: string, taskId: string) => {
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id !== projectId
-          ? p
-          : { ...p, tasks: p.tasks.map((t) => (t.id === taskId ? { ...t, done: !t.done } : t)) }
-      )
-    );
-  };
-
   const handleDeleteProject = (projectId: string) => {
     setProjects((prev) => {
       const index = prev.findIndex((p) => p.id === projectId);
@@ -615,30 +573,29 @@ export function App() {
     deltaDays: number,
     moveRelated: boolean
   ) => {
-    setProjects((prev) =>
-      prev.map((p) => {
-        if (p.id !== projectId) return p;
-        const target = p.tasks.find((t) => t.id === taskId);
-        if (!target) return p;
-        const contentMatch = target.title.match(/محتوای(?:\s+(?:ریل|اسلایدی))?\s+(\d+)/);
-        const shootMatch = target.title.match(/ضبط\s+([\d۰-۹]+)/);
-        return {
-          ...p,
-          tasks: p.tasks.map((t) => {
-            const isTarget = t.id === taskId;
-            let isRelated = false;
-            if (moveRelated && !isTarget) {
-              if (contentMatch && t.title.includes(contentMatch[1])) isRelated = true;
-              else if (shootMatch && t.title.includes(`ضبط ${shootMatch[1]}`)) isRelated = true;
-            }
-            return isTarget || isRelated
-              ? { ...t, dayOffset: Math.max(0, t.dayOffset + deltaDays) }
-              : t;
-          }),
-        };
-      })
-    );
-    showToast(`تاریخ ${moveRelated ? 'و وظایف مرتبط ' : ''}به‌روزرسانی شد.`);
+    setProjects((prev) => {
+      const outcome = applyShift(prev, [{ projectId, taskId }], deltaDays, {
+        includeGroup: moveRelated,
+      });
+      if (outcome.notes.length > 0) {
+        showToast(outcome.notes.join(' '), 'info');
+      } else {
+        showToast(moveRelated ? 'تاریخ و وظایف مرتبط به‌روزرسانی شد.' : 'تاریخ وظیفه به‌روزرسانی شد.');
+      }
+      return outcome.projects;
+    });
+  };
+
+  const handleBulkShiftTasks = (selections: ShiftSelection[], deltaDays: number) => {
+    setProjects((prev) => {
+      const outcome = applyShift(prev, selections, deltaDays, { includeGroup: true });
+      if (outcome.notes.length > 0) {
+        showToast(outcome.notes.join(' '), 'info');
+      } else {
+        showToast(`${toFaNum(outcome.movedCount)} وظیفه جابه‌جا شد.`);
+      }
+      return outcome.projects;
+    });
   };
 
   const handleExportJson = () => {
@@ -918,10 +875,6 @@ export function App() {
                               className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-700/80 border border-slate-700/70 hover:border-blue-500/50 cursor-pointer transition-colors"
                             >
                               <div className="flex items-center gap-2 min-w-0">
-                                <MonthProgressRing
-                                  done={p.tasks.filter((t) => t.done).length}
-                                  total={p.tasks.length}
-                                />
                                 <span className="text-xs font-bold text-slate-100 shrink-0">
                                   ماه {toFaNum(p.monthNumber || 1)}
                                 </span>
@@ -1014,7 +967,7 @@ export function App() {
               )}
             </section>
 
-            <ExcelExportView projects={projects} onShiftTask={handleShiftTask} onToggleTaskDone={handleToggleTaskDone} />
+            <ExcelExportView projects={projects} onShiftTask={handleShiftTask} onBulkShiftTasks={handleBulkShiftTasks} />
           </main>
         </>
       )}

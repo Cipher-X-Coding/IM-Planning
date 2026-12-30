@@ -180,7 +180,6 @@ export function createProjectFromPackage(
       dayOffset: t.dayOffset,
       title: applyContentCode(t.title, monthNumber, reelsPerSlide, t.contentIndex),
       category: t.category,
-      done: false,
     })),
   };
 }

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Check } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Project, ProjectTask } from '../types';
 import { CATEGORIES } from '../data/categories';
 import {
@@ -11,7 +11,6 @@ import {
 
 interface CalendarViewProps {
   projects: Project[];
-  onToggleTask: (projectId: string, taskId: string) => void;
   onEditTask: (projectId: string, task: ProjectTask) => void;
 }
 
@@ -24,7 +23,6 @@ const WEEKDAYS = ['شنبه', 'یک‌شنبه', 'دوشنبه', 'سه‌شنب�
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
   projects,
-  onToggleTask,
   onEditTask,
 }) => {
   const [cursor, setCursor] = useState(() => {
@@ -165,26 +163,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     <div
                       key={task.id}
                       onClick={() => onEditTask(project.id, task)}
-                      className={`rounded-md px-1.5 py-1 text-[10px] leading-tight border cursor-pointer flex items-start gap-1 ${
-                        task.done
-                          ? 'bg-slate-50 border-slate-200 text-slate-400 line-through'
-                          : `${cat.bg} ${cat.border} ${cat.text}`
-                      }`}
+                      className={`rounded-md px-1.5 py-1 text-[10px] leading-tight border cursor-pointer ${cat.bg} ${cat.border} ${cat.text}`}
                     >
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleTask(project.id, task.id);
-                        }}
-                        className={`mt-0.5 w-3 h-3 rounded flex items-center justify-center shrink-0 border ${
-                          task.done
-                            ? 'bg-emerald-500 border-emerald-500 text-white'
-                            : 'bg-white border-slate-300'
-                        }`}
-                      >
-                        {task.done && <Check className="w-2 h-2" strokeWidth={3} />}
-                      </button>
                       <div className="min-w-0 flex-1">
                         <span className="truncate block">{task.title}</span>
                         <span className="text-[9px] font-semibold opacity-75">

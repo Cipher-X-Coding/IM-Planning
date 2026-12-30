@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  CheckCircle2,
   Circle,
   FileDown,
   FolderKanban,
@@ -186,11 +185,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 t.assignee ? ` · ${t.assignee}` : ''
               }`,
               badge: catLabel,
-              icon: t.done ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              ) : (
-                <Circle className="w-4 h-4 text-slate-400" />
-              ),
+              icon: <Circle className="w-4 h-4 text-slate-400" />,
               score,
               run: () => onOpenWorkspace(),
             });
