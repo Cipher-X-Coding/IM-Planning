@@ -287,10 +287,20 @@ function describeHttpError(res: Response, text: string): string {
       .join(' ');
   }
   if (res.status === 400) {
+    const looksHtml = /<\s*(html|!doctype|head|body)/i.test(text || '');
+    const snippet = looksHtml
+      ? `متن پاسخ (HTML): ${String(text || '')
+          .replace(/<[^>]*>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .slice(0, 140)
+          .trim()}`
+      : parsed?.body
+        ? `متن پاسخ: ${String(parsed.body).slice(0, 200)}`
+        : '';
     return [
       'میزیتو درخواست را با ۴۰۰ رد کرد (یعنی به سرور رسید ولی شکل درخواست را نپذیرفت).',
-      'آدرس API را از «تنظیمات ویزارد» عوض کنید یا توکن را دوباره و بدون فاصله/گیومه Paste کنید.',
-      parsed?.body ? `متن پاسخ: ${String(parsed.body).slice(0, 200)}` : '',
+      'در «تنظیمات سیستم ← توکن میزیتو» آدرس سرور را عوض کنید (app ↔ office) یا «تشخیص خودکار» را بزنید؛ یا توکن را دوباره و بدون فاصله/گیومه Paste کنید.',
+      snippet,
     ]
       .filter(Boolean)
       .join(' ');
@@ -364,6 +374,12 @@ export async function probeMizitoProxy(): Promise<boolean> {
   }
 }
 
+/** ترتیب امتحان سرورها: سرور ذخیره‌شده اول، بعد بقیه */
+function hostCandidates(): string[] {
+  const saved = loadMizitoHost();
+  return [saved, ...MIZITO_HOSTS.filter((h) => h !== saved)];
+}
+
 async function mizitoCall<T = unknown>(
   method: string,
   payload: Record<string, unknown> = {}
@@ -375,18 +391,39 @@ async function mizitoCall<T = unknown>(
       'پروکسی میزیتو روی این سرور فعال نیست. برنامه را با «npm run dev» اجرا کنید (نه build/preview) و بعد از آپدیت، یک بار سرور را ری‌استارت کنید.'
     );
   }
-  const res = await fetch('/api/mizito/call', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token, method, payload, apiHost: loadMizitoHost() }),
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(describeHttpError(res, text));
-  try {
-    return (text ? JSON.parse(text) : null) as T;
-  } catch {
-    throw new Error(`پاسخ غیرJSON از میزیتو (HTTP ${res.status}) — ${text.slice(0, 160)}`);
+  const saved = loadMizitoHost();
+  let lastError: Error | null = null;
+  for (const host of hostCandidates()) {
+    try {
+      const res = await fetch('/api/mizito/call', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, method, payload, apiHost: host }),
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        lastError = new Error(describeHttpError(res, text));
+        // 4xx/5xx از لبهٔ میزیتو => سرور/هدر محتمل؛ بعدی را امتحان کن
+        if ([400, 401, 403, 404, 502, 503].includes(res.status)) continue;
+        throw lastError;
+      }
+      try {
+        const parsed = (text ? JSON.parse(text) : null) as T;
+        if (host !== saved) {
+          saveMizitoHost(host);
+          console.info('[mizito] سرور ذخیره‌شده رد شد؛ به‌جای آن روی', host, 'وصل شد؛ ذخیره شد.');
+        }
+        return parsed;
+      } catch {
+        lastError = new Error(`پاسخ غیرJSON از میزیتو (HTTP ${res.status}) — ${text.slice(0, 160)}`);
+        continue;
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      continue;
+    }
   }
+  throw lastError || new Error('میزیتو پاسخ قابل‌قبولی نداد.');
 }
 
 export interface MizitoIdentity {
@@ -586,23 +623,43 @@ export async function uploadMizitoWorkbook(rows: MizitoRow[], fileName: string):
     throw new Error('پروکسی میزیتو فعال نیست؛ سرور dev را ری‌استارت کنید.');
   }
   const blob = toWorkbookBlob(rows);
-  const form = new FormData();
-  form.append('sendAsFile', 'true');
-  form.append('upload', blob, fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`);
-  const res = await fetch('/api/mizito/upload', {
-    method: 'POST',
-    headers: { 'x-mizito-token': token, 'x-mizito-host': loadMizitoHost() },
-    body: form,
-  });
-  const text = await res.text();
-  let media: unknown = null;
-  try {
-    media = text ? JSON.parse(text) : null;
-  } catch {
-    throw new Error(`پاسخ غیرJSON از آپلود (HTTP ${res.status}) — ${text.slice(0, 160)}`);
+  const saved = loadMizitoHost();
+  let lastError: Error | null = null;
+  for (const host of hostCandidates()) {
+    const form = new FormData();
+    form.append('sendAsFile', 'true');
+    form.append('upload', blob, fileName.endsWith('.xlsx') ? fileName : `${fileName}.xlsx`);
+    let res: Response;
+    try {
+      res = await fetch('/api/mizito/upload', {
+        method: 'POST',
+        headers: { 'x-mizito-token': token, 'x-mizito-host': host },
+        body: form,
+      });
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      continue;
+    }
+    const text = await res.text();
+    let media: unknown = null;
+    try {
+      media = text ? JSON.parse(text) : null;
+    } catch {
+      lastError = new Error(`پاسخ غیرJSON از آپلود (HTTP ${res.status}) — ${text.slice(0, 160)}`);
+      continue;
+    }
+    if (!res.ok) {
+      lastError = new Error(describeHttpError(res, text));
+      if ([400, 401, 403, 404, 502, 503].includes(res.status)) continue;
+      throw lastError;
+    }
+    if (host !== saved) {
+      saveMizitoHost(host);
+      console.info('[mizito] آپلود از طریق', host, 'موفق شد؛ ذخیره شد.');
+    }
+    return { contentId: extractContentId(media), raw: media };
   }
-  if (!res.ok) throw new Error(describeHttpError(res, text));
-  return { contentId: extractContentId(media), raw: media };
+  throw lastError || new Error('آپلود به میزیتو انجام نشد.');
 }
 
 export type MizitoImportType = 'excel' | 'csv' | 'trello';

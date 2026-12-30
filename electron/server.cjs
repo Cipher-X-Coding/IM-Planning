@@ -90,6 +90,11 @@ const mizitoHeaders = (token, contentType) => ({
   accept: 'application/json, text/plain, */*',
   'x-token': token,
 });
+const CHROME_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+// اگر وضعیت 2xx نباشد یا بدنه JSON نباشد، پاسخ «بد» است و باید با هدر دیگر تکرار شود
+const isBadMizitoResponse = (status, text) =>
+  status < 200 || status >= 300 || !/^\s*[{\[]/.test(String(text || ''));
 
 /** مسیرهای API؛ false اگر رسیدگی نشد */
 async function handleApi(req, res, opts) {
@@ -209,8 +214,6 @@ async function handleApi(req, res, opts) {
       const body = JSON.parse((await readBody(req)).toString('utf-8') || '{}');
       const token = cleanToken(body.token);
       if (!token) return json(res, 400, { ok: false, error: 'missing token' });
-      const CHROME_UA =
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
       const attempts = [
         { label: 'GET app.mizito.ir/ (کنترل: بدون توکن)', url: 'https://app.mizito.ir/', init: { method: 'GET' } },
         { label: 'POST app.mizito.ir حداقل هدر', url: 'https://app.mizito.ir/api/workspace/userId', init: { method: 'POST', headers: mizitoHeaders(token, 'application/json'), body: '{}' } },
@@ -255,12 +258,28 @@ async function handleApi(req, res, opts) {
     if (!token) return json(res, 400, { ok: false, error: 'missing token' });
     try {
       const raw = await readBody(req);
-      const upstream = await fetch(`${apiHost}/api/content/upload`, {
+      let upstream = await fetch(`${apiHost}/api/content/upload`, {
         method: 'POST',
         headers: mizitoHeaders(token, String(req.headers['content-type'] || 'multipart/form-data')),
         body: raw,
       });
-      const text = await upstream.text();
+      let text = await upstream.text();
+      if (isBadMizitoResponse(upstream.status, text)) {
+        // لبهٔ میزیتو گاهی هدر ساده را رد می‌کند؛ با User-Agent کروم دوباره امتحان کن
+        const retry = await fetch(`${apiHost}/api/content/upload`, {
+          method: 'POST',
+          headers: {
+            ...mizitoHeaders(token, String(req.headers['content-type'] || 'multipart/form-data')),
+            'user-agent': CHROME_UA,
+          },
+          body: raw,
+        });
+        const retryText = await retry.text();
+        if (!isBadMizitoResponse(retry.status, retryText)) {
+          upstream = retry;
+          text = retryText;
+        }
+      }
       res.statusCode = upstream.status;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.end(asJson(upstream.status, upstream.headers.get('content-type') || '', text, `${apiHost}/api/content/upload`));
@@ -282,12 +301,26 @@ async function handleApi(req, res, opts) {
       }
       if (!token) return json(res, 400, { ok: false, error: 'missing token' });
       const url = `${apiHost}/api/${method.replace('.', '/')}`;
-      const upstream = await fetch(url, {
+      const callBody = JSON.stringify(body.payload ?? {});
+      let upstream = await fetch(url, {
         method: 'POST',
         headers: mizitoHeaders(token, 'application/json'),
-        body: JSON.stringify(body.payload ?? {}),
+        body: callBody,
       });
-      const text = await upstream.text();
+      let text = await upstream.text();
+      if (isBadMizitoResponse(upstream.status, text)) {
+        // لبهٔ میزیتو گاهی هدر ساده را رد می‌کند؛ با User-Agent کروم دوباره امتحان کن
+        const retry = await fetch(url, {
+          method: 'POST',
+          headers: { ...mizitoHeaders(token, 'application/json'), 'user-agent': CHROME_UA },
+          body: callBody,
+        });
+        const retryText = await retry.text();
+        if (!isBadMizitoResponse(retry.status, retryText)) {
+          upstream = retry;
+          text = retryText;
+        }
+      }
       res.statusCode = upstream.status;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.end(asJson(upstream.status, upstream.headers.get('content-type') || '', text, url));
