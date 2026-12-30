@@ -265,6 +265,7 @@ async function handleApi(req, res, opts) {
       });
       let text = await upstream.text();
       if (isBadMizitoResponse(upstream.status, text)) {
+        console.log(`[mizito-proxy] POST ${apiHost}/api/content/upload (بدون UA کروم) → HTTP ${upstream.status} :: ${text.replace(/\s+/g, ' ').slice(0, 200)}`);
         // لبهٔ میزیتو گاهی هدر ساده را رد می‌کند؛ با User-Agent کروم دوباره امتحان کن
         const retry = await fetch(`${apiHost}/api/content/upload`, {
           method: 'POST',
@@ -276,8 +277,11 @@ async function handleApi(req, res, opts) {
         });
         const retryText = await retry.text();
         if (!isBadMizitoResponse(retry.status, retryText)) {
+          console.log(`[mizito-proxy] تلاش با UA کروم موفق شد → HTTP ${retry.status}`);
           upstream = retry;
           text = retryText;
+        } else {
+          console.log(`[mizito-proxy] تلاش با UA کروم هم رد شد → HTTP ${retry.status} :: ${retryText.replace(/\s+/g, ' ').slice(0, 200)}`);
         }
       }
       res.statusCode = upstream.status;
@@ -309,6 +313,7 @@ async function handleApi(req, res, opts) {
       });
       let text = await upstream.text();
       if (isBadMizitoResponse(upstream.status, text)) {
+        console.log(`[mizito-proxy] POST ${url} (بدون UA کروم) → HTTP ${upstream.status} :: ${text.replace(/\s+/g, ' ').slice(0, 200)}`);
         // لبهٔ میزیتو گاهی هدر ساده را رد می‌کند؛ با User-Agent کروم دوباره امتحان کن
         const retry = await fetch(url, {
           method: 'POST',
@@ -317,8 +322,11 @@ async function handleApi(req, res, opts) {
         });
         const retryText = await retry.text();
         if (!isBadMizitoResponse(retry.status, retryText)) {
+          console.log(`[mizito-proxy] تلاش با UA کروم موفق شد → HTTP ${retry.status}`);
           upstream = retry;
           text = retryText;
+        } else {
+          console.log(`[mizito-proxy] تلاش با UA کروم هم رد شد → HTTP ${retry.status} :: ${retryText.replace(/\s+/g, ' ').slice(0, 200)}`);
         }
       }
       res.statusCode = upstream.status;
