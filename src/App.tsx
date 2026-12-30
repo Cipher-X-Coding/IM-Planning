@@ -96,7 +96,7 @@ export function App() {
   const [calendarCaptionInput, setCalendarCaptionInput] = useState(() => loadCalendarCaption());
   const [deleteConfirmProject, setDeleteConfirmProject] = useState<Project | null>(null);
 
-  /** دانلود اکسل خوانا (عنوان/تاریخ/تگ/مسئول/وضعیت) — فقط همین ماه */
+  /** دانلود اکسل خوانا (عنوان/تاریخ/تگ/مسئول) — فقط همین ماه */
   const downloadReadableExcel = (p: Project) => {
     const sheetData = [...p.tasks]
       .sort((a, b) => a.dayOffset - b.dayOffset)
