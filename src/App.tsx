@@ -46,10 +46,15 @@ import { MizitoImportWizard } from './components/MizitoImportWizard';
 import {
   buildMizitoRows,
   loadImportHistory,
+  loadMizitoHost,
   loadMizitoToken,
+  MIZITO_HOSTS,
+  probeMizitoConnection,
   projectImportKey,
+  saveMizitoHost,
   saveMizitoToken,
   testMizitoConnection,
+  type MizitoProbeReport,
 } from './utils/mizito';
 import { NewProjectModal } from './components/NewProjectModal';
 import { ContentCalendarModal } from './components/ContentCalendarModal';
@@ -101,7 +106,10 @@ export function App() {
 
   const [botTokenInput, setBotTokenInput] = useState(() => loadBotToken());
   const [mizitoTokenInput, setMizitoTokenInput] = useState(() => loadMizitoToken());
+  const [mizitoHost, setMizitoHost] = useState(() => loadMizitoHost());
   const [mizitoTesting, setMizitoTesting] = useState(false);
+  const [mizitoProbing, setMizitoProbing] = useState(false);
+  const [probeReport, setProbeReport] = useState<MizitoProbeReport | null>(null);
   const [calendarCaptionInput, setCalendarCaptionInput] = useState(() => loadCalendarCaption());
   const [deleteConfirmProject, setDeleteConfirmProject] = useState<Project | null>(null);
 
@@ -598,6 +606,35 @@ export function App() {
       );
     } finally {
       setMizitoTesting(false);
+    }
+  };
+
+  const runMizitoProbe = async () => {
+    const value = mizitoTokenInput.trim();
+    if (!value) {
+      showToast('ابتدا توکن را وارد کنید.', 'error');
+      return;
+    }
+    saveMizitoToken(value);
+    setMizitoProbing(true);
+    setProbeReport(null);
+    try {
+      const report = await probeMizitoConnection(value);
+      setProbeReport(report);
+      if (report.workingUrl) {
+        const host = report.workingUrl.includes('office.mizito.ir')
+          ? 'https://office.mizito.ir'
+          : 'https://app.mizito.ir';
+        setMizitoHost(host);
+        saveMizitoHost(host);
+        showToast(`اتصال موفق از طریق ${host.replace('https://', '')}؛ ذخیره شد.`);
+      } else {
+        showToast('هیچ ترکیبی از سرور/هدر کار نکرد؛ توکن را دوباره بگیرید.', 'error');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تشخیص اتصال ناموفق بود.', 'error');
+    } finally {
+      setMizitoProbing(false);
     }
   };
 
@@ -1259,6 +1296,13 @@ export function App() {
                 <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
                   توکن فقط روی همین سیستم (localStorage) ذخیره می‌شود و داخل بکاپ JSON نیست؛ روی سیستم تازه باید دوباره وارد یا <strong className="text-slate-200">«تست اتصال»</strong> کنید. با «پاک کردن توکن»، اپلیکیشن دیگر خودکار وارد بخش ایمپورت نمی‌شود.
                 </p>
+                {mizitoTokenInput.trim() !== '' &&
+                  !/^[A-Za-z0-9._-]{20,}$/.test(mizitoTokenInput.trim()) && (
+                    <p className="text-[10px] text-amber-300/90 mt-1">
+                      شکل توکن غیرعادی است (کاراکتر نامرئی/گیومه/فاصله؟) — دوباره با دستور{' '}
+                      <code dir="ltr" className="font-mono">copy(localStorage.token)</code> بگیرید.
+                    </p>
+                  )}
                 <div className="flex items-center gap-2 mt-2">
                   <button
                     type="button"
@@ -1279,6 +1323,70 @@ export function App() {
                   >
                     پاک کردن توکن
                   </button>
+                </div>
+                <div className="mt-3 pt-3 border-t border-white/5">
+                  <label className="block text-[11px] font-extrabold text-white mb-1.5">
+                    آدرس سرور API میزیتو
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {MIZITO_HOSTS.map((h) => (
+                      <label
+                        key={h}
+                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border cursor-pointer text-[11px] font-mono transition-colors ${
+                          mizitoHost === h
+                            ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-200'
+                            : 'border-white/10 bg-white/5 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="mizito-host"
+                          className="accent-indigo-500"
+                          checked={mizitoHost === h}
+                          onChange={() => {
+                            setMizitoHost(h);
+                            saveMizitoHost(h);
+                          }}
+                        />
+                        <span dir="ltr">{h.replace('https://', '')}</span>
+                      </label>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={runMizitoProbe}
+                      disabled={mizitoProbing || !mizitoTokenInput.trim()}
+                      className="px-3 py-1.5 text-[11px] font-bold text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-50 border border-sky-400/30 rounded-lg transition-colors"
+                    >
+                      {mizitoProbing ? 'در حال تشخیص…' : 'تشخیص خودکار سرور'}
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-1.5">
+                    اگر سرور انتخابی جواب ندهد، بقیهٔ درخواست‌ها خودکار روی سرور دیگر امتحان می‌شوند.
+                  </p>
+                  {probeReport && (
+                    <div className="mt-2 rounded-xl border border-white/10 bg-black/25 p-2.5 space-y-1">
+                      {probeReport.results.map((r, i) => (
+                        <div key={i} className="flex items-center gap-2 text-[10px]">
+                          <span aria-hidden>{r.json && r.status === 200 ? '✅' : r.status === 0 ? '⛔' : '❌'}</span>
+                          <span className="text-slate-300 flex-1 min-w-0 truncate" title={r.label}>
+                            {r.label}
+                          </span>
+                          <span className="font-mono text-slate-500 shrink-0" dir="ltr">
+                            {r.status === 0 ? 'خطای شبکه' : `HTTP ${r.status}${r.json ? ' ·JSON' : ''}`}
+                          </span>
+                        </div>
+                      ))}
+                      {probeReport.workingUrl ? (
+                        <p className="text-[10px] font-bold text-emerald-300 pt-1">
+                          سرور سازگار پیدا شد و ذخیره شد ✅
+                        </p>
+                      ) : (
+                        <p className="text-[10px] font-bold text-amber-300 pt-1">
+                          هیچ ترکیبی سازگار نبود؛ توکن را دوباره با دستور «copy(localStorage.token)» از تب لاگین‌شده بگیرید.
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
