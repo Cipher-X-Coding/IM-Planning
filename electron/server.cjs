@@ -175,13 +175,20 @@ async function handleApi(req, res, opts) {
         });
       }
       const pull = run(
-        'git -c pull.rebase=false -c pull.ff=true merge --no-edit --no-ff FETCH_HEAD 2>&1 || git -c pull.rebase=false pull --no-edit --no-ff origin main 2>&1',
+        'git merge --ff-only FETCH_HEAD 2>&1',
         60000
       );
       log('git pull origin main', pull);
       if (stashed) log('بازگردانی تغییرات محلی (stash pop)', run('git stash pop', 30000));
       if (!pull.ok) {
-        return json(res, 500, { ok: false, branch, steps, error: pull.out });
+        return json(res, 500, {
+          ok: false,
+          branch,
+          steps,
+          error:
+            pull.out +
+            '\n\nراهنمایی: آپدیت فقط به‌صورت «fast-forward» اعمال می‌شود (بدون commit ادغام محلی و بدون نیاز به تنظیم نام/ایمیل گیت). اگر خطای «non-fast-forward» یا «diverged» دیدید یعنی این پوشه commit‌های محلی دارد که در main نیستند: آن‌ها را حفظ و push کنید؛ یا اگر مطمئنید commit‌های محلی مهم نیستند، در ترمینال `git reset --hard origin/main` را بزنید (این commit‌های محلی را پاک می‌کند) و دوباره «npm run dev» را اجرا کنید.',
+        });
       }
       const needInstall = /package(-lock)?\.json/.test(pull.out);
       if (needInstall) {

@@ -1833,7 +1833,7 @@ export function App() {
             </pre>
             <div className="px-5 py-3 border-t border-white/10 flex items-center justify-between gap-2">
               <p className="text-[11px] text-slate-400" dir="rtl">
-                راه‌حل دستی: در پوشه برنامه دستور <span className="font-mono">git pull origin main</span>{' '}
+                راه‌حل دستی: در پوشه برنامه دستور <span className="font-mono">git pull --ff-only origin main</span>{' '}
                 و سپس <span className="font-mono">npm install</span> را اجرا کنید.
               </p>
               <button
