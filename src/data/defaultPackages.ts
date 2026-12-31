@@ -116,16 +116,33 @@ export const DEFAULT_PACKAGES: PackageTemplate[] = [
     }),
   },
   {
-    id: 'pkg-premium',
-    name: 'پریمیوم',
+    id: 'pkg-premium-1',
+    name: 'پریمیوم (تک ضبطه)',
+    description: '۲۰ محتوا، ۱ جلسه ضبط و ۲ جلسه تحلیل (میان‌دوره و پایان دوره)',
+    totalDays: 40,
+    contentCount: 20,
+    shootSessions: 1,
+    analysisSessions: 2,
+    color: '#e11d48',
+    tasks: generatePackageTasks({
+      idPrefix: 'prem1',
+      totalDays: 40,
+      contentCount: 20,
+      shootSessions: 1,
+      analysisSessions: 2,
+    }),
+  },
+  {
+    id: 'pkg-premium-2',
+    name: 'پریمیوم (دو ضبطه)',
     description: '۲۰ محتوا، ۲ جلسه ضبط و ۲ جلسه تحلیل (میان‌دوره و پایان دوره)',
     totalDays: 40,
     contentCount: 20,
     shootSessions: 2,
     analysisSessions: 2,
-    color: '#e11d48',
+    color: '#be123d',
     tasks: generatePackageTasks({
-      idPrefix: 'prem',
+      idPrefix: 'prem2',
       totalDays: 40,
       contentCount: 20,
       shootSessions: 2,
@@ -185,7 +202,7 @@ export function createProjectFromPackage(
 }
 
 export function createInitialProjects(): Project[] {
-  const prem = DEFAULT_PACKAGES.find((p) => p.id === 'pkg-premium') || DEFAULT_PACKAGES[0];
+  const prem = DEFAULT_PACKAGES.find((p) => p.id === 'pkg-premium-2') || DEFAULT_PACKAGES[0];
   const p1 = createProjectFromPackage(
     prem,
     'بانک ویلا',

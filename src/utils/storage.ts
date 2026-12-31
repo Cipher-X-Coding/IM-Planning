@@ -97,8 +97,27 @@ export function loadPackages(): PackageTemplate[] {
   try {
     const raw = localStorage.getItem(PACKAGES_KEY);
     if (!raw) return DEFAULT_PACKAGES;
-    const parsed = JSON.parse(raw);
+    let parsed = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_PACKAGES;
+    // مهاجرت «پریمیوم» قدیمی (فقط دو‌ضبطه) به گزینهٔ «پریمیوم (دو ضبطه)» مثل پرو
+    const hasNew2 = parsed.some((p: PackageTemplate) => p.id === 'pkg-premium-2');
+    if (hasNew2) {
+      // وقتی گزینهٔ جدید قبلاً وجود دارد، نسخهٔ قدیمی را حذف کن تا تکراری نشود
+      parsed = parsed.filter((p: PackageTemplate) => p.id !== 'pkg-premium');
+    } else {
+      parsed = parsed.map((p: PackageTemplate) => {
+        if (p.id !== 'pkg-premium') return p;
+        const looksDefault = p.name === 'پریمیوم' && p.shootSessions === 2 && p.contentCount === 20;
+        return {
+          ...p,
+          id: 'pkg-premium-2',
+          name: looksDefault ? 'پریمیوم (دو ضبطه)' : p.name,
+          description: looksDefault
+            ? '۲۰ محتوا، ۲ جلسه ضبط و ۲ جلسه تحلیل (میان‌دوره و پایان دوره)'
+            : p.description,
+        };
+      });
+    }
     // اطمینان از اضافه شدن پکیج‌های پیش‌فرض جدید (پرو و پریمیوم) به لیست ذخیره‌شده
     const existingIds = new Set(parsed.map((p: PackageTemplate) => p.id));
     const missing = DEFAULT_PACKAGES.filter((p) => !existingIds.has(p.id));
