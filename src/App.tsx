@@ -38,7 +38,7 @@ import {
 import { CATEGORY_LIST, CATEGORIES } from './data/categories';
 import { addDays, formatJalaliMonthDay, formatJalaliSlash, getPersianWeekday, toFaNum } from './utils/date';
 import { planAutoShifts, PlannedShift, resolveScheduleConflicts } from './utils/scheduler';
-import { applyShift, ShiftSelection } from './utils/shiftEngine';
+import { applyShift, ShiftSelection, SHIFT_RULE_LABELS, ShiftTraceEntry } from './utils/shiftEngine';
 import { findProjectHolidayConflicts, getHolidayName, HolidayConflict, syncOnlineHolidays } from './data/iranHolidays';
 import { Header } from './components/Header';
 import { ExcelExportView } from './components/ExcelExportView';
@@ -147,6 +147,11 @@ export function App() {
     isNextMonth: boolean;
     avoidHolidaysFn?: (iso: string) => boolean;
     exemptions: string[];
+  } | null>(null);
+  const [shiftReport, setShiftReport] = useState<{
+    entries: ShiftTraceEntry[];
+    requestedDelta: number;
+    movedCount: number;
   } | null>(null);
   const [defaultAssigneesInput, setDefaultAssigneesInput] = useState<Record<string, string>>(
     () => loadDefaultAssignees()
@@ -701,29 +706,25 @@ export function App() {
     deltaDays: number,
     moveRelated: boolean
   ) => {
-    setProjects((prev) => {
-      const outcome = applyShift(prev, [{ projectId, taskId }], deltaDays, {
-        includeGroup: moveRelated,
-      });
-      if (outcome.notes.length > 0) {
-        showToast(outcome.notes.join(' '), 'info');
-      } else {
-        showToast(moveRelated ? 'تاریخ و وظایف مرتبط به‌روزرسانی شد.' : 'تاریخ وظیفه به‌روزرسانی شد.');
-      }
-      return outcome.projects;
+    const outcome = applyShift(projects, [{ projectId, taskId }], deltaDays, {
+      includeGroup: moveRelated,
     });
+    setProjects(outcome.projects);
+    if (outcome.trace.length > 0) {
+      setShiftReport({ entries: outcome.trace, requestedDelta: deltaDays, movedCount: outcome.movedCount });
+    } else {
+      showToast(moveRelated ? 'تاریخ و وظایف مرتبط به‌روزرسانی شد.' : 'تاریخ وظیفه به‌روزرسانی شد.');
+    }
   };
 
   const handleBulkShiftTasks = (selections: ShiftSelection[], deltaDays: number) => {
-    setProjects((prev) => {
-      const outcome = applyShift(prev, selections, deltaDays, { includeGroup: true });
-      if (outcome.notes.length > 0) {
-        showToast(outcome.notes.join(' '), 'info');
-      } else {
-        showToast(`${toFaNum(outcome.movedCount)} وظیفه جابه‌جا شد.`);
-      }
-      return outcome.projects;
-    });
+    const outcome = applyShift(projects, selections, deltaDays, { includeGroup: true });
+    setProjects(outcome.projects);
+    if (outcome.trace.length > 0) {
+      setShiftReport({ entries: outcome.trace, requestedDelta: deltaDays, movedCount: outcome.movedCount });
+    } else {
+      showToast(`${toFaNum(outcome.movedCount)} وظیفه جابه‌جا شد.`);
+    }
   };
 
   const handleExportJson = () => {
@@ -1789,6 +1790,96 @@ export function App() {
                   جابه‌جایی خودکار
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {shiftReport && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+          onClick={() => setShiftReport(null)}
+        >
+          <div
+            className="w-full max-w-md bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-700 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-indigo-400" />
+                <h3 className="text-sm font-extrabold text-white">گزارش جابه‌جایی</h3>
+              </div>
+              <button
+                onClick={() => setShiftReport(null)}
+                aria-label="بستن"
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-slate-300 leading-relaxed">
+                درخواست شما:{' '}
+                <span className="font-bold text-white" dir="ltr">
+                  {shiftReport.requestedDelta >= 0 ? '+' : ''}
+                  {shiftReport.requestedDelta} روز
+                </span>{' '}
+                —{' '}
+                <span className="font-bold text-white">{toFaNum(shiftReport.movedCount)} وظیفه</span>{' '}
+                جابه‌جا شد. دلیلِ جابه‌جاییِ هر گروه کنارش نوشته شده است:
+              </p>
+
+              <div className="space-y-2 max-h-72 overflow-auto">
+                {shiftReport.entries.map((e, i) => (
+                  <div
+                    key={i}
+                    className="flex items-start gap-2 px-3 py-2.5 rounded-xl bg-slate-900 border border-white/10"
+                  >
+                    <span
+                      className={`shrink-0 mt-0.5 text-[9px] font-bold px-2 py-1 rounded-full border whitespace-nowrap ${
+                        e.rule === 'base'
+                          ? 'text-indigo-300 bg-indigo-500/10 border-indigo-500/30'
+                          : e.rule === 'friday-guard'
+                            ? 'text-amber-300 bg-amber-500/10 border-amber-500/30'
+                            : e.rule === 'raf-feasibility'
+                              ? 'text-violet-300 bg-violet-500/10 border-violet-500/30'
+                              : e.rule === 'publish-cascade' || e.rule === 'trial-cascade'
+                                ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/30'
+                                : 'text-sky-300 bg-sky-500/10 border-sky-500/30'
+                      }`}
+                    >
+                      {SHIFT_RULE_LABELS[e.rule]}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs font-bold text-white">{e.title}</span>
+                      <span className="block text-[9px] text-slate-400 mt-0.5 leading-relaxed">
+                        {e.summary}
+                      </span>
+                      <span dir="ltr" className="block text-[10px] font-mono text-slate-500 mt-1">
+                        {formatJalaliSlash(e.fromIso)} ← {formatJalaliSlash(e.toIso)}
+                      </span>
+                    </span>
+                    <span
+                      dir="ltr"
+                      className={`shrink-0 font-mono text-xs font-bold ${
+                        e.delta > 0 ? 'text-emerald-300' : e.delta < 0 ? 'text-rose-300' : 'text-slate-400'
+                      }`}
+                    >
+                      {e.delta > 0 ? `+${e.delta}` : e.delta}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="px-5 py-4 border-t border-slate-700 flex items-center justify-end">
+              <button
+                onClick={() => setShiftReport(null)}
+                className="px-6 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl transition-colors shadow-sm"
+              >
+                فهمیدم
+              </button>
             </div>
           </div>
         </div>
