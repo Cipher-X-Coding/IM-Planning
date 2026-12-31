@@ -54,7 +54,6 @@ const economyTasks: TemplateTask[] = [
   { id: 'eco-28-1', dayOffset: 28, title: 'طراحی کاور محتوای 7', category: 'cover' },
   { id: 'eco-29-1', dayOffset: 29, title: 'انتشار محتوای 7', category: 'publish' },
   { id: 'eco-30-1', dayOffset: 30, title: 'تریال محتوای 7', category: 'trial' },
-  { id: 'eco-30-2', dayOffset: 30, title: 'شروع ماه دوم', category: 'calendar' },
   { id: 'eco-31-1', dayOffset: 31, title: 'طراحی کاور محتوای 8', category: 'cover' },
   { id: 'eco-32-1', dayOffset: 32, title: 'انتشار محتوای 8', category: 'publish' },
   { id: 'eco-33-1', dayOffset: 33, title: 'تریال محتوای 8', category: 'trial' },

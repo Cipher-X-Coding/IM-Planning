@@ -78,8 +78,16 @@ export function loadProjects(): Project[] {
   try {
     const raw = localStorage.getItem(PROJECTS_KEY);
     if (!raw) return createInitialProjects();
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : createInitialProjects();
+    let parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return createInitialProjects();
+    // حذف کامل «شروع ماه دوم» از پروژه‌های ذخیره‌شدهٔ قبلی
+    parsed = parsed.map((p: Project) => ({
+      ...p,
+      tasks: Array.isArray(p.tasks)
+        ? p.tasks.filter((t) => t.title !== 'شروع ماه دوم')
+        : [],
+    }));
+    return parsed;
   } catch {
     return createInitialProjects();
   }
@@ -99,6 +107,12 @@ export function loadPackages(): PackageTemplate[] {
     if (!raw) return DEFAULT_PACKAGES;
     let parsed = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_PACKAGES;
+    // حذف کامل «شروع ماه دوم» از پکیج‌های ذخیره‌شدهٔ قبلی
+    parsed = parsed.map((p: PackageTemplate) =>
+      Array.isArray(p.tasks)
+        ? { ...p, tasks: p.tasks.filter((t) => t.title !== 'شروع ماه دوم') }
+        : p
+    );
     // مهاجرت «پریمیوم» قدیمی (فقط دو‌ضبطه) به گزینهٔ «پریمیوم (دو ضبطه)» مثل پرو
     const hasNew2 = parsed.some((p: PackageTemplate) => p.id === 'pkg-premium-2');
     if (hasNew2) {

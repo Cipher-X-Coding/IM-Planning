@@ -105,12 +105,7 @@ export function generatePackageTasks(opts: GenerateScheduleOptions): TemplateTas
     push(trialDay, `تریال محتوای ${i}`, 'trial', i);
   }
 
-  // ۴. شروع ماه دوم (اگر دوره حداقل ۳۰ روزه باشد)
-  if (totalDays >= 30) {
-    push(30, 'شروع ماه دوم', 'calendar');
-  }
-
-  // ۵. جلسات گزارش و تحلیل و بررسی
+  // ۴. جلسات گزارش و تحلیل و بررسی
   const safeAnalysis = Math.max(0, analysisSessions);
   if (safeAnalysis === 1) {
     push(Math.max(0, totalDays - 1), 'گزارش دوره‌ای', 'report');
