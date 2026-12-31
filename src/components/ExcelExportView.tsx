@@ -3,6 +3,7 @@ import { ArrowLeftRight, ListChecks, Search, X } from 'lucide-react';
 import { Project } from '../types';
 import { CATEGORIES } from '../data/categories';
 import { addDays, formatJalaliSlash, toFaNum } from '../utils/date';
+import { previewShift, SHIFT_RULE_LABELS } from '../utils/shiftEngine';
 
 interface ExcelExportViewProps {
   projects: Project[];
@@ -35,6 +36,20 @@ export const ExcelExportView: React.FC<ExcelExportViewProps> = ({
   } | null>(null);
   const [shiftDelta, setShiftDelta] = useState(1);
   const [moveRelated, setMoveRelated] = useState(true);
+
+  // پیش‌نمایش زنده: قبل از اعمال ببینید هر گروه کجا می‌رود و چرا
+  const shiftPreview = useMemo(
+    () =>
+      shiftModal && shiftDelta !== 0
+        ? previewShift(
+            projects,
+            [{ projectId: shiftModal.projectId, taskId: shiftModal.taskId }],
+            shiftDelta,
+            { includeGroup: moveRelated }
+          )
+        : [],
+    [projects, shiftModal, shiftDelta, moveRelated]
+  );
   const [tagFilter, setTagFilter] = useState<string>('all');
   const [assigneeFilter, setAssigneeFilter] = useState<string>('all');
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -378,6 +393,41 @@ export const ExcelExportView: React.FC<ExcelExportViewProps> = ({
                 </span>
               </label>
 
+              {shiftDelta !== 0 && shiftPreview.length > 0 && (
+                <div className="rounded-2xl border border-indigo-400/20 bg-indigo-500/5 p-3 space-y-1.5 max-h-44 overflow-auto">
+                  <p className="text-[10px] font-extrabold text-indigo-300">
+                    نتیجهٔ پیش‌بینی‌شده — قبل از اعمال
+                  </p>
+                  {shiftPreview.map((e, i) => (
+                    <div key={i} className="flex items-center gap-2 text-[10px]">
+                      <span className="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded-full border border-indigo-400/30 text-indigo-300 whitespace-nowrap">
+                        {SHIFT_RULE_LABELS[e.rule]}
+                      </span>
+                      <span
+                        className="text-slate-300 truncate flex-1"
+                        title={e.summary}
+                      >
+                        {e.title}
+                      </span>
+                      <span dir="ltr" className="font-mono text-slate-500 shrink-0">
+                        {formatJalaliSlash(e.fromIso)} ← {formatJalaliSlash(e.toIso)}
+                      </span>
+                      <span
+                        dir="ltr"
+                        className={`font-mono shrink-0 ${e.delta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}
+                      >
+                        {e.delta >= 0 ? `+${e.delta}` : e.delta}
+                      </span>
+                    </div>
+                  ))}
+                  <p className="text-[9px] text-slate-500">
+                    دلیل هر جابه‌جایی کنارش نوشته شده — اگر «درخواست شما» نبود، قوانین جمعه/سقف جلسه/آبشار تریگر شده‌اند.
+                  </p>
+                </div>
+              )}
+              {shiftDelta !== 0 && shiftPreview.length === 0 && (
+                <p className="text-[10px] text-slate-500">این جابه‌جایی بدون نیاز به اصلاح خودکار اعمال می‌شود.</p>
+              )}
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   onClick={() => setShiftModal(null)}

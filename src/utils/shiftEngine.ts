@@ -19,6 +19,8 @@
  *   روی وظایف جابه‌جاشده اعمال می‌شود (کمینهٔ لازم، با هشدار در notes).
  * - وظایف انتخاب‌شده در جابه‌جایی گروهی، با group-deduplication پردازش می‌شوند
  *   (هر گروه حداکثر یک‌بار جابه‌جا می‌شود).
+ * - هر جابه‌جایی/کششِ خودکار در `trace` بازگردانده می‌شود (rule + قدم‌ها) تا UI بتواند
+ *   «چرا» را به کاربر نشان دهد (باکس «گزارش جابه‌جایی» و پیش‌نمایش داخل مودال جابه‌جایی).
  */
 import { Project, ProjectTask } from '../types';
 import { getPersianWeekday } from './date';
@@ -90,6 +92,37 @@ export function groupDedupeKey(projectId: string, task: Pick<ProjectTask, 'title
   return g.kind === 'task' ? `${projectId}:self:${task.title}` : `${projectId}:${g.key}`;
 }
 
+export type ShiftRule =
+  | 'base'
+  | 'friday-guard'
+  | 'shoot-capacity'
+  | 'analysis-capacity'
+  | 'raf-feasibility'
+  | 'publish-cascade'
+  | 'trial-cascade';
+
+export const SHIFT_RULE_LABELS: Record<ShiftRule, string> = {
+  base: 'درخواست شما',
+  'friday-guard': 'جمعه',
+  'shoot-capacity': 'سقف جلسه ضبط',
+  'analysis-capacity': 'سقف جلسه تحلیل',
+  'raf-feasibility': 'کشش رافکات',
+  'publish-cascade': 'همروزی انتشار',
+  'trial-cascade': 'همروزی تریال',
+};
+
+export interface ShiftTraceEntry {
+  projectId: string;
+  title: string;
+  fromOffset: number;
+  toOffset: number;
+  fromIso: string;
+  toIso: string;
+  delta: number;
+  rule: ShiftRule;
+  summary: string;
+}
+
 export interface ShiftSelection {
   projectId: string;
   taskId: string;
@@ -104,6 +137,7 @@ export interface ShiftOutcome {
   projects: Project[];
   movedCount: number;
   notes: string[];
+  trace: ShiftTraceEntry[];
 }
 
 const MIN_CONTENT_RE = /ادیت\s*محتوای/;
@@ -141,11 +175,15 @@ function contentGroupsOf(project: Project): Map<string, ProjectTask[]> {
   return map;
 }
 
-/** کدام وظیفه «جلسه اصلی» (برای قوانین زمان‌بندی) — هم‌سنگ scheduler.isMainShootTask */
+/** کدام وظیفه «جلسه اصلی» (برای قوانین زمان‌بندی) — کاملاً هم‌سنگ scheduler.isMainShootTask */
 function isMainShootTaskLocal(t: ProjectTask): boolean {
   return (
     t.category === 'shoot' &&
     t.title.includes('جلسه ضبط') &&
+    !t.title.includes('یادآوری') &&
+    !t.title.includes('فیدبک') &&
+    !t.title.includes('هماهنگی') &&
+    !t.title.includes('آماده') &&
     !t.title.includes('سناریو')
   );
 }
@@ -161,7 +199,40 @@ interface WorkState {
   projects: Project[];
   notes: string[];
   movedCount: number;
+  trace: ShiftTraceEntry[];
 }
+
+const pushTrace = (state: WorkState, entry: ShiftTraceEntry) => state.trace.push(entry);
+
+const isoAt = (startDate: string, dayOffset: number): string =>
+  new Date(
+    Date.UTC(
+      Number(startDate.slice(0, 4)),
+      Number(startDate.slice(5, 7)) - 1,
+      Number(startDate.slice(8, 10))
+    ) +
+      dayOffset * 86400000
+  )
+    .toISOString()
+    .slice(0, 10);
+
+const toFaDelta = (d: number): string => {
+  const fa = String(Math.abs(d)).replace(/\d/g, (x) => FA_DIGITS[Number(x)]);
+  return d >= 0 ? `+${fa}` : `−${fa}`;
+};
+
+const groupLabel = (g: { kind: string; key: string }, fallbackTitle: string): string => {
+  if (g.kind === 'content') return `محتوای ${g.key.replace(/^c:/, '')}`;
+  if (g.kind === 'shoot') {
+    const token = g.key.replace(/^s:/, '');
+    return token === 'single' ? 'گروه ضبط' : `گروه ضبط ${token}`;
+  }
+  if (g.kind === 'analysis') {
+    const token = g.key.replace(/^a:/, '');
+    return token === 'single' ? 'گروه تحلیل' : `گروه تحلیل ${token}`;
+  }
+  return fallbackTitle;
+};
 
 function mutateProject(
   state: WorkState,
@@ -276,6 +347,11 @@ function applyScheduleGuard(
       else analysisCount.set(currentIso, (analysisCount.get(currentIso) || 0) + 1);
       continue;
     }
+    const rule: ShiftRule = IS_FRIDAY(currentIso)
+      ? 'friday-guard'
+      : needShoot
+        ? 'shoot-capacity'
+        : 'analysis-capacity';
     let applied = false;
     for (const delta of CANDIDATE_DELTAS) {
       const candidateOffset = t.dayOffset + delta;
@@ -299,11 +375,38 @@ function applyScheduleGuard(
               analysisCount.set(isoOf(rt), (analysisCount.get(isoOf(rt)) || 0) + 1);
           }
         }
+        pushTrace(state, {
+          projectId,
+          title: t.title,
+          fromOffset: t.dayOffset,
+          toOffset: t.dayOffset + delta,
+          fromIso: currentIso,
+          toIso: candidateIso,
+          delta,
+          rule,
+          summary:
+            rule === 'friday-guard'
+              ? 'روز مقصد جمعه بود؛ کل گروه همراه جابه‌جا شد.'
+              : rule === 'shoot-capacity'
+                ? 'سقف ضبط (۱ جلسه در روز) تکمیل بود؛ کل گروه همراه جابه‌جا شد.'
+                : 'سقف تحلیل (۲ جلسه در روز) تکمیل بود؛ کل گروه همراه جابه‌جا شد.',
+        });
         applied = true;
         break;
       }
     }
     if (!applied) {
+      pushTrace(state, {
+        projectId,
+        title: t.title,
+        fromOffset: t.dayOffset,
+        toOffset: t.dayOffset,
+        fromIso: currentIso,
+        toIso: currentIso,
+        delta: 0,
+        rule,
+        summary: 'در ±۳ روز هم روز معتبری پیدا نشد؛ ماند روی همان روز — دستی بررسی کنید.',
+      });
       state.notes.push(`«${t.title}» روی روز نامعتبر (جمعه/تداخل) ماند؛ نیاز به بازبینی دستی.`);
     }
   }
@@ -329,6 +432,8 @@ function applyRawFootageFeasibility(
 
   const groups = contentGroupsOf(project);
   const sortedKeys = Array.from(groups.keys()).sort();
+  const projectNow = state.projects.find((p) => p.id === projectId);
+  if (!projectNow) return;
   for (const key of sortedKeys) {
     const members = groups.get(key)!;
     const editMembers = members.filter((t) => MIN_CONTENT_RE.test(t.title));
@@ -339,6 +444,17 @@ function applyRawFootageFeasibility(
     const ids = new Set(members.map((t) => t.id));
     shiftTaskIds(state, projectId, ids, shift);
     const code = key.replace(/^c:/, '');
+    pushTrace(state, {
+      projectId,
+      title: `محتوای ${code}`,
+      fromOffset: minEdit,
+      toOffset: minEdit + shift,
+      fromIso: isoAt(projectNow.startDate, minEdit),
+      toIso: isoAt(projectNow.startDate, minEdit + shift),
+      delta: shift,
+      rule: 'raf-feasibility',
+      summary: 'ادیت/انتشارش قبل از رافکاتِ تازه بود؛ کل گروه محتوا جلو کشیده شد.',
+    });
     state.notes.push(
       `محتوای ${code} به‌خاطر تأخیر رافکات، ${shift} روز جلو کشیده شد (ادیت حداقل ۱ روز بعد از رافکات).`
     );
@@ -375,6 +491,7 @@ function applyPublishTrialCascade(state: WorkState, projectId: string): void {
           const groupMembers = project.tasks.filter((t) => contentKeyOf(t.title) === `c:${code}`);
           // حداقل انتقال برای حذف همروزی انتشار/تریالِ هم‌نوع
           const markerTask = groupMembers.find((t) => t.title.includes(marker))!;
+          const fromOffset = Math.min(...groupMembers.map((t) => t.dayOffset));
           let shift = 1;
           while (shift <= 60) {
             const markerDay = markerTask.dayOffset + shift;
@@ -390,6 +507,17 @@ function applyPublishTrialCascade(state: WorkState, projectId: string): void {
           }
           const ids = new Set(groupMembers.map((t) => t.id));
           shiftTaskIds(state, projectId, ids, shift);
+          pushTrace(state, {
+            projectId,
+            title: `محتوای ${code}`,
+            fromOffset,
+            toOffset: fromOffset + shift,
+            fromIso: isoAt(project.startDate, fromOffset),
+            toIso: isoAt(project.startDate, fromOffset + shift),
+            delta: shift,
+            rule: marker === 'تریال محتوای' ? 'trial-cascade' : 'publish-cascade',
+            summary: `در روز ${day} با محتوای دیگر همروز بود؛ کل گروه محتوا جلو کشیده شد.`,
+          });
           state.notes.push(
             `محتوای ${code} به‌خاطر همروزی ${kindLabel} با محتوای دیگر، ${shift} روز جلو کشیده شد.`
           );
@@ -415,9 +543,14 @@ export function applyShift(
   deltaDays: number,
   options: ShiftOptions
 ): ShiftOutcome {
-  const state: WorkState = { projects: projects.map((p) => ({ ...p, tasks: p.tasks.map((t) => ({ ...t })) })), notes: [], movedCount: 0 };
+  const state: WorkState = {
+    projects: projects.map((p) => ({ ...p, tasks: p.tasks.map((t) => ({ ...t })) })),
+    notes: [],
+    movedCount: 0,
+    trace: [],
+  };
   if (selections.length === 0 || deltaDays === 0) {
-    return { projects: state.projects, movedCount: 0, notes: [] };
+    return { projects: state.projects, movedCount: 0, notes: [], trace: [] };
   }
 
   const includeGroup = options.includeGroup;
@@ -440,8 +573,24 @@ export function applyShift(
     seenGroups.add(dedupe);
 
     const ids = groupTaskIds(project, target, includeGroup);
+    const beforeOffsets = new Map<string, number>();
+    for (const t of project.tasks) if (ids.has(t.id)) beforeOffsets.set(t.id, t.dayOffset);
     const moved = shiftTaskIds(state, sel.projectId, ids, deltaDays);
     state.movedCount += moved;
+    if (moved > 0) {
+      const fromOff = target.dayOffset;
+      pushTrace(state, {
+        projectId: sel.projectId,
+        title: groupLabel(groupOf(target), target.title),
+        fromOffset: fromOff,
+        toOffset: fromOff + deltaDays,
+        fromIso: isoAt(project.startDate, fromOff),
+        toIso: isoAt(project.startDate, fromOff + deltaDays),
+        delta: deltaDays,
+        rule: 'base',
+        summary: `${toFaDelta(deltaDays)} روز — درخواست شما (${moved} وظیفه جابه‌جا شد).`,
+      });
+    }
     const primary = primaryByProject.get(sel.projectId) || new Set<string>();
     ids.forEach((id) => primary.add(id));
     primaryByProject.set(sel.projectId, primary);
@@ -467,5 +616,16 @@ export function applyShift(
     state.notes.unshift(`${state.movedCount} وظیفه جابه‌جا شد.`);
   }
 
-  return { projects: state.projects, movedCount: state.movedCount, notes: state.notes };
+  return { projects: state.projects, movedCount: state.movedCount, notes: state.notes, trace: state.trace };
+}
+
+/** پیش‌نمایشِ جابه‌جایی (بدون commit — روی کلون اجرا می‌شود) */
+export function previewShift(
+  projects: Project[],
+  selections: ShiftSelection[],
+  deltaDays: number,
+  options: ShiftOptions
+): ShiftTraceEntry[] {
+  if (selections.length === 0 || deltaDays === 0) return [];
+  return applyShift(projects, selections, deltaDays, options).trace;
 }
