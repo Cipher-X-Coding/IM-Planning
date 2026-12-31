@@ -1,6 +1,18 @@
 import { Project, ProjectTask } from '../types';
 import { addDays, getPersianWeekday } from './date';
 
+export type AutoShiftReason = 'friday' | 'holiday' | 'capacity';
+
+export interface PlannedShift {
+  taskId: string;
+  title: string;
+  fromOffset: number;
+  toOffset: number;
+  fromIso: string;
+  toIso: string;
+  reason: AutoShiftReason;
+}
+
 export function isMainShootTask(t: ProjectTask): boolean {
   return (
     t.category === 'shoot' &&
@@ -21,17 +33,21 @@ export function isMainAnalysisTask(t: ProjectTask): boolean {
 }
 
 /**
+ * برنامه‌ریزیِ جابه‌جایی خودکار (بدون اعمال).
  * قوانین زمان‌بندی هوشمند:
  * - جلسه ضبط و جلسه تحلیل نباید روی روز جمعه بیفتند.
  * - حداکثر ۱ جلسه ضبط در هر روز (در کل پروژه‌ها).
  * - حداکثر ۲ جلسه تحلیل در هر روز (در کل پروژه‌ها).
- * - در صورت تداخل: اول ۱ روز عقب (-1)، اگر نشد ۱ روز جلو (+1).
+ * - در صورت تداخل: ۱ روز عقب، اگر نشد ۱ روز جلو (تا ۳±).
+ *
+ * pinnedTaskIds (استثناها) اصلاً جابه‌جا نمی‌شوند؛ همان‌جا «اشغال‌کنندهٔ ظرفیت» حساب می‌شوند.
  */
-export function resolveScheduleConflicts(
+export function planAutoShifts(
   project: Project,
   existingProjects: Project[],
-  avoidHolidaysFn?: (iso: string) => boolean
-): { project: Project; adjustedCount: number } {
+  avoidHolidaysFn?: (iso: string) => boolean,
+  pinnedTaskIds?: Set<string>
+): PlannedShift[] {
   const shootCount = new Map<string, number>();
   const analysisCount = new Map<string, number>();
 
@@ -47,14 +63,25 @@ export function resolveScheduleConflicts(
   }
 
   const isFriday = (iso: string) => getPersianWeekday(iso) === 'جمعه';
-  let adjustedCount = 0;
+  const plan: PlannedShift[] = [];
 
-  const updatedTasks = project.tasks.map((t) => {
+  for (const t of project.tasks) {
     const isShoot = isMainShootTask(t);
     const isAnalysis = isMainAnalysisTask(t);
-    if (!isShoot && !isAnalysis) return t;
+    if (!isShoot && !isAnalysis) continue;
 
     const currentIso = addDays(project.startDate, t.dayOffset);
+
+    // وظیفهٔ استثنا: در جای خودش می‌ماند و ظرفیت را مصرف می‌کند
+    if (pinnedTaskIds?.has(t.id)) {
+      if (isShoot) {
+        shootCount.set(currentIso, (shootCount.get(currentIso) || 0) + 1);
+      } else {
+        analysisCount.set(currentIso, (analysisCount.get(currentIso) || 0) + 1);
+      }
+      continue;
+    }
+
     const canPlace = (iso: string) => {
       if (isFriday(iso)) return false;
       if (avoidHolidaysFn && avoidHolidaysFn(iso)) return false;
@@ -71,11 +98,16 @@ export function resolveScheduleConflicts(
         const candidateIso = addDays(project.startDate, candidateOffset);
         if (canPlace(candidateIso)) {
           chosenOffset = candidateOffset;
-          adjustedCount++;
           break;
         }
       }
     }
+
+    const reason: AutoShiftReason = isFriday(currentIso)
+      ? 'friday'
+      : avoidHolidaysFn?.(currentIso)
+        ? 'holiday'
+        : 'capacity';
 
     const finalIso = addDays(project.startDate, chosenOffset);
     if (isShoot) {
@@ -84,11 +116,52 @@ export function resolveScheduleConflicts(
       analysisCount.set(finalIso, (analysisCount.get(finalIso) || 0) + 1);
     }
 
-    return chosenOffset === t.dayOffset ? t : { ...t, dayOffset: chosenOffset };
-  });
+    if (chosenOffset !== t.dayOffset) {
+      plan.push({
+        taskId: t.id,
+        title: t.title,
+        fromOffset: t.dayOffset,
+        toOffset: chosenOffset,
+        fromIso: currentIso,
+        toIso: finalIso,
+        reason,
+      });
+    }
+  }
 
+  return plan;
+}
+
+/** اعمال جابه‌جایی برنامه‌ریزی‌شده (به‌جز استثناها) روی پروژه */
+export function applyAutoShifts(
+  project: Project,
+  plan: PlannedShift[],
+  pinnedTaskIds?: Set<string>
+): { project: Project; adjustedCount: number } {
+  const applicable = plan.filter((p) => !pinnedTaskIds?.has(p.taskId));
+  if (applicable.length === 0) return { project, adjustedCount: 0 };
+  const byId = new Map(applicable.map((p) => [p.taskId, p.toOffset]));
   return {
-    project: adjustedCount > 0 ? { ...project, tasks: updatedTasks } : project,
-    adjustedCount,
+    project: {
+      ...project,
+      tasks: project.tasks.map((t) =>
+        byId.has(t.id) ? { ...t, dayOffset: byId.get(t.id)! } : t
+      ),
+    },
+    adjustedCount: applicable.length,
   };
+}
+
+/**
+ * قوانین زمان‌بندی هوشمند (مثل نسخهٔ قبلی + پشتیبانی از استثناها):
+ * برنامه را می‌سازد و همان را اعمال می‌کند (با پینِ استثناها در برنامه‌ریزی).
+ */
+export function resolveScheduleConflicts(
+  project: Project,
+  existingProjects: Project[],
+  avoidHolidaysFn?: (iso: string) => boolean,
+  pinnedTaskIds?: Set<string>
+): { project: Project; adjustedCount: number } {
+  const plan = planAutoShifts(project, existingProjects, avoidHolidaysFn, pinnedTaskIds);
+  return applyAutoShifts(project, plan, pinnedTaskIds);
 }

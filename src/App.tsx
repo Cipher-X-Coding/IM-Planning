@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Calendar,
   CalendarPlus,
+  Check,
   Clapperboard,
   Download,
   FileDown,
@@ -35,8 +36,8 @@ import {
   saveProjects,
 } from './utils/storage';
 import { CATEGORY_LIST, CATEGORIES } from './data/categories';
-import { addDays, formatJalaliSlash, toFaNum } from './utils/date';
-import { resolveScheduleConflicts } from './utils/scheduler';
+import { addDays, formatJalaliMonthDay, formatJalaliSlash, getPersianWeekday, toFaNum } from './utils/date';
+import { planAutoShifts, PlannedShift, resolveScheduleConflicts } from './utils/scheduler';
 import { applyShift, ShiftSelection } from './utils/shiftEngine';
 import { findProjectHolidayConflicts, getHolidayName, HolidayConflict, syncOnlineHolidays } from './data/iranHolidays';
 import { Header } from './components/Header';
@@ -138,6 +139,14 @@ export function App() {
     conflicts: HolidayConflict[];
     isNextMonth: boolean;
     toastLabel: string;
+  } | null>(null);
+  const [pendingAutoShift, setPendingAutoShift] = useState<{
+    project: Project;
+    plan: PlannedShift[];
+    toastLabel: string;
+    isNextMonth: boolean;
+    avoidHolidaysFn?: (iso: string) => boolean;
+    exemptions: string[];
   } | null>(null);
   const [defaultAssigneesInput, setDefaultAssigneesInput] = useState<Record<string, string>>(
     () => loadDefaultAssignees()
@@ -500,18 +509,70 @@ export function App() {
       });
       return;
     }
+    setNewProjectOpen(false);
+    proceedWithAutoShift(proj, projects, `پروژه «${proj.name}» ساخته شد.`, false);
+  };
+
+  /**
+   * اگر وظیفه‌هایی باید خودکار جابه‌جا شوند (جمعه/تعطیل/سقف جلسه)، به‌جای اعمال خاموش،
+   * تأییدیهٔ استثنا نشان بده؛ وگرنه همان‌جا ادامه بده.
+   */
+  const proceedWithAutoShift = (
+    proj: Project,
+    existingProjects: Project[],
+    toastLabel: string,
+    isNextMonth: boolean,
+    avoidHolidaysFn?: (iso: string) => boolean
+  ) => {
+    const plan = planAutoShifts(proj, existingProjects, avoidHolidaysFn);
+    if (plan.length === 0) {
+      setProjects((prev) => [...prev, proj]);
+      if (!isNextMonth) setScreen('workspace');
+      showToast(toastLabel);
+      return;
+    }
+    setPendingAutoShift({
+      project: proj,
+      plan,
+      toastLabel,
+      isNextMonth,
+      avoidHolidaysFn,
+      exemptions: [],
+    });
+  };
+
+  const toggleAutoShiftExemption = (taskId: string) => {
+    setPendingAutoShift((prev) => {
+      if (!prev) return prev;
+      const has = prev.exemptions.includes(taskId);
+      return {
+        ...prev,
+        exemptions: has
+          ? prev.exemptions.filter((id) => id !== taskId)
+          : [...prev.exemptions, taskId],
+      };
+    });
+  };
+
+  const confirmAutoShift = (exemptAll: boolean) => {
+    const pending = pendingAutoShift;
+    if (!pending) return;
+    const exemptionIds = exemptAll ? pending.plan.map((p) => p.taskId) : pending.exemptions;
+    const pinned = new Set(exemptionIds);
     const { project: scheduledProj, adjustedCount } = resolveScheduleConflicts(
-      proj,
-      projects
+      pending.project,
+      projects,
+      pending.avoidHolidaysFn,
+      pinned
     );
     setProjects((prev) => [...prev, scheduledProj]);
-    setNewProjectOpen(false);
-    setScreen('workspace');
+    if (!pending.isNextMonth) setScreen('workspace');
     showToast(
       adjustedCount > 0
-        ? `پروژه «${proj.name}» ساخته شد (${toFaNum(adjustedCount)} جلسه برای جلوگیری از تداخل/جمعه جابه‌جا شد).`
-        : `پروژه «${proj.name}» ساخته شد.`
+        ? `${pending.toastLabel} (${toFaNum(adjustedCount)} وظیفه جابه‌جا شد)`
+        : pending.toastLabel
     );
+    setPendingAutoShift(null);
   };
 
   const handleDeleteProject = (projectId: string) => {
@@ -572,15 +633,11 @@ export function App() {
       });
       return;
     }
-    const { project: scheduledNext, adjustedCount } = resolveScheduleConflicts(
+    proceedWithAutoShift(
       nextProj,
-      projects
-    );
-    setProjects((prev) => [...prev, scheduledNext]);
-    showToast(
-      adjustedCount > 0
-        ? `ماه ${toFaNum(nextMonthNum)} پروژه «${project.name}» ساخته شد (${toFaNum(adjustedCount)} جلسه جابه‌جا شد).`
-        : `ماه ${toFaNum(nextMonthNum)} پروژه «${project.name}» ساخته شد.`
+      projects,
+      `ماه ${toFaNum(nextMonthNum)} پروژه «${project.name}» ساخته شد.`,
+      true
     );
   };
 
@@ -1703,14 +1760,13 @@ export function App() {
                 <button
                   onClick={() => {
                     const pending = pendingHolidayCheck;
-                    const { project: scheduledProj } = resolveScheduleConflicts(
-                      pending.project,
-                      projects
-                    );
-                    setProjects((prev) => [...prev, scheduledProj]);
-                    if (!pending.isNextMonth) setScreen('workspace');
-                    showToast(pending.toastLabel);
                     setPendingHolidayCheck(null);
+                    proceedWithAutoShift(
+                      pending.project,
+                      projects,
+                      pending.toastLabel,
+                      pending.isNextMonth
+                    );
                   }}
                   className="px-4 py-2 text-xs font-semibold text-slate-200 bg-slate-700 hover:bg-slate-600 rounded-xl transition-colors"
                 >
@@ -1719,25 +1775,129 @@ export function App() {
                 <button
                   onClick={() => {
                     const pending = pendingHolidayCheck;
-                    const { project: scheduledProj, adjustedCount } = resolveScheduleConflicts(
+                    setPendingHolidayCheck(null);
+                    proceedWithAutoShift(
                       pending.project,
                       projects,
+                      pending.toastLabel,
+                      pending.isNextMonth,
                       (iso) => Boolean(getHolidayName(iso))
                     );
-                    setProjects((prev) => [...prev, scheduledProj]);
-                    if (!pending.isNextMonth) setScreen('workspace');
-                    showToast(
-                      adjustedCount > 0
-                        ? `${pending.toastLabel} (${toFaNum(adjustedCount)} جلسه جابه‌جا شد)`
-                        : pending.toastLabel
-                    );
-                    setPendingHolidayCheck(null);
                   }}
                   className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl transition-colors shadow-sm"
                 >
                   جابه‌جایی خودکار
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingAutoShift && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+          onClick={() => setPendingAutoShift(null)}
+        >
+          <div
+            className="w-full max-w-md bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-700 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
+                <h3 className="text-sm font-extrabold text-white">وظیفه‌ها جابه‌جا می‌شوند</h3>
+              </div>
+              <button
+                onClick={() => setPendingAutoShift(null)}
+                aria-label="بستن"
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-slate-300 leading-relaxed">
+                وظیفه‌های زیر روی روز جمعه افتاده‌اند یا سقف جلسات را رد کرده‌اند و به‌طور خودکار
+                جابه‌جا می‌شوند. اگر وظیفه‌ای نباید جابه‌جا شود، تیک «استثنا» را بزنید تا در جای خودش بماند:
+              </p>
+
+              <div className="space-y-2 max-h-64 overflow-auto">
+                {pendingAutoShift.plan.map((p) => {
+                  const exempt = pendingAutoShift.exemptions.includes(p.taskId);
+                  return (
+                    <button
+                      key={p.taskId}
+                      type="button"
+                      onClick={() => toggleAutoShiftExemption(p.taskId)}
+                      aria-pressed={exempt}
+                      className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border text-right transition-colors ${
+                        exempt
+                          ? 'bg-emerald-500/10 border-emerald-500/40'
+                          : 'bg-slate-900 border-amber-500/30 hover:border-amber-500/50'
+                      }`}
+                    >
+                      <span
+                        aria-hidden
+                        className={`shrink-0 w-5 h-5 rounded-md border flex items-center justify-center transition-colors ${
+                          exempt ? 'bg-emerald-500 border-emerald-500' : 'border-slate-600'
+                        }`}
+                      >
+                        {exempt && <Check className="w-3.5 h-3.5 text-white" />}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-bold text-white truncate">
+                          {p.title}
+                        </span>
+                        <span
+                          className="block text-[10px] text-slate-400 tabular-nums mt-0.5"
+                          dir="ltr"
+                        >
+                          {getPersianWeekday(p.fromIso)} {formatJalaliMonthDay(p.fromIso)} ←{' '}
+                          {getPersianWeekday(p.toIso)} {formatJalaliMonthDay(p.toIso)}
+                        </span>
+                      </span>
+                      <span
+                        className={`shrink-0 text-[9px] font-bold px-2 py-1 rounded-full border ${
+                          p.reason === 'friday'
+                            ? 'text-amber-300 bg-amber-500/10 border-amber-500/30'
+                            : p.reason === 'holiday'
+                              ? 'text-rose-300 bg-rose-500/10 border-rose-500/30'
+                              : 'text-sky-300 bg-sky-500/10 border-sky-500/30'
+                        }`}
+                      >
+                        {p.reason === 'friday'
+                          ? 'جمعه'
+                          : p.reason === 'holiday'
+                            ? 'تعطیل رسمی'
+                            : 'تداخل جلسه'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {pendingAutoShift.exemptions.length > 0 && (
+                <p className="text-[10px] text-emerald-300">
+                  {toFaNum(pendingAutoShift.exemptions.length)} وظیفه استثنا شد و جابه‌جا نمی‌شود.
+                </p>
+              )}
+            </div>
+
+            <div className="px-5 py-4 border-t border-slate-700 flex items-center justify-between gap-2">
+              <button
+                onClick={() => confirmAutoShift(true)}
+                className="px-4 py-2 text-xs font-semibold text-slate-200 bg-slate-700 hover:bg-slate-600 rounded-xl transition-colors"
+              >
+                همه در جایشان بمانند
+              </button>
+              <button
+                onClick={() => confirmAutoShift(false)}
+                className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl transition-colors shadow-sm"
+              >
+                جابه‌جایی ({toFaNum(pendingAutoShift.plan.length - pendingAutoShift.exemptions.length)} وظیفه)
+              </button>
             </div>
           </div>
         </div>
